@@ -29,11 +29,11 @@ final class MatrixEngineTests: XCTestCase {
         var entry = MatrixGridEntry(name: "Test", rows: 3, cols: 3)
         entry = MatrixAlgorithms.parseBatchInput("1 2 -1\n-3 4 2\n2 -1 3", into: entry, mode: .matrix, isOneIndexed: false, isReversed: false)
         let pref = MatrixAlgorithms.computePrefixOverlay(entry)
-        XCTAssertEqual(pref.values[2][2], "7")
+        XCTAssertEqual(pref.values[2][2], "9")
         let diff = MatrixAlgorithms.computeDiffOverlay(entry)
         XCTAssertEqual(diff.values[0][0], "1")
         let kadane = MatrixAlgorithms.runKadane2D(entry)
-        XCTAssertTrue(kadane.overlay.summaryText.contains("10"))
+        XCTAssertTrue(kadane.overlay.summaryText.contains("9"))
 
         let rot = MatrixAlgorithms.rotateCW(entry)
         XCTAssertEqual(rot.cells[0][2].val, "1")

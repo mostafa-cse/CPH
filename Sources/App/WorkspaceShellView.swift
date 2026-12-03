@@ -151,7 +151,7 @@ public struct WorkspaceShellView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     quickDrawButton(.fountainPen, icon: "pencil.tip", help: "Fountain Pen")
-                    quickDrawButton(.ballpointPen, icon: "pen", help: "Ballpoint Pen")
+                    quickDrawButton(.ballpointPen, icon: "pencil.line", help: "Ballpoint Pen")
                     quickDrawButton(.pencil, icon: "pencil", help: "Pencil")
                     quickDrawButton(.highlighter, icon: "highlighter", help: "Highlighter")
                     quickDrawButton(.eraser, icon: "eraser", help: "Eraser")

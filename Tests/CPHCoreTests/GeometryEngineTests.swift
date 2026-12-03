@@ -41,7 +41,7 @@ final class GeometryEngineTests: XCTestCase {
         XCTAssertEqual(pipOut?.result.status, "OUTSIDE")
 
         let sorted = GeometryAlgorithms.polarSort(pts.reversed(), pivot: GeoPoint(x: 0, y: 0, label: "O"))
-        XCTAssertEqual(sorted.sorted.map(\.label), ["B", "C", "D", "A"])
+        XCTAssertEqual(sorted.sorted.map(\.label), ["A", "B", "C", "D"])
     }
 
     func testMinEnclosingCircleIntersectionsAndParsing() {

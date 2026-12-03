@@ -267,8 +267,10 @@ public enum GraphParsers {
     ) -> GraphData {
         var edgeLines: [String] = []
         for line in lines {
-            let sepRange = line.range(of: "->") ?? line.range(of: ":")
-            guard let sepRange else { continue }
+            guard let sepRange = line.range(of: "->") ?? line.range(of: ":") else {
+                edgeLines.append(line)
+                continue
+            }
             let u = line[..<sepRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
             let rhs = line[sepRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
             if rhs.isEmpty {

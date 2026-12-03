@@ -845,6 +845,10 @@ public enum GraphAlgorithms {
         }
         let diamLen = pass2.dist[pass2.node] ?? 0
 
+        var endAnn: [String: String] = [:]
+        endAnn[pass1.node] = "End A"
+        endAnn[pass2.node] = pass1.node == pass2.node ? "End A/B" : "End B"
+
         return [
             GraphAlgorithmStep(
                 stepNumber: 1,
@@ -858,10 +862,10 @@ public enum GraphAlgorithms {
                 stepNumber: 2,
                 title: "Tree Diameter = \(diamLen)",
                 description: "Path: \(pathNodes.reversed().map { labels[$0] ?? $0 }.joined(separator: " – "))",
-                activeNodes: [pass1.node, pass2.node],
+                activeNodes: Array(Set([pass1.node, pass2.node])),
                 visitedNodes: pathNodes,
                 highlightedEdges: pathEdges,
-                nodeAnnotations: [pass1.node: "End A", pass2.node: "End B"],
+                nodeAnnotations: endAnn,
                 isFinished: true
             )
         ]
@@ -913,12 +917,21 @@ public enum GraphAlgorithms {
         }
 
         let dist = (depth[qA] ?? 0) + (depth[qB] ?? 0) - 2 * (depth[lca] ?? 0)
+        var lcaAnn: [String: String] = [:]
+        lcaAnn[qA] = "A"
+        lcaAnn[qB] = "B"
+        lcaAnn[lca] = "LCA"
+        var lcaColors: [String: String] = [:]
+        lcaColors[qA] = "#3B82F6"
+        lcaColors[qB] = "#8B5CF6"
+        lcaColors[lca] = "#10B981"
+
         return [
             GraphAlgorithmStep(
                 stepNumber: 1,
                 title: "Precompute 2^k Table (Root: \(labels[root] ?? root))",
                 description: "Querying LCA(\(labels[qA] ?? qA), \(labels[qB] ?? qB)).",
-                activeNodes: [qA, qB],
+                activeNodes: Array(Set([qA, qB])),
                 visitedNodes: Array(depth.keys),
                 nodeAnnotations: depth.mapValues { "d:\($0)" }
             ),
@@ -926,10 +939,10 @@ public enum GraphAlgorithms {
                 stepNumber: 2,
                 title: "LCA Found: \(labels[lca] ?? lca)",
                 description: "LCA(\(labels[qA] ?? qA), \(labels[qB] ?? qB)) = \(labels[lca] ?? lca) (dist = \(dist)).",
-                activeNodes: [lca, qA, qB],
+                activeNodes: Array(Set([lca, qA, qB])),
                 visitedNodes: data.nodes.map(\.id),
-                nodeAnnotations: [lca: "LCA", qA: "A", qB: "B"],
-                nodeColors: [lca: "#10B981", qA: "#3B82F6", qB: "#8B5CF6"],
+                nodeAnnotations: lcaAnn,
+                nodeColors: lcaColors,
                 isFinished: true
             )
         ]

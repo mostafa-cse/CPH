@@ -33,7 +33,7 @@ public enum InkToolKind: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .none: return "cursorarrow"
         case .fountainPen: return "pencil.tip"
-        case .ballpointPen: return "pen"
+        case .ballpointPen: return "pencil.line"
         case .pencil: return "pencil"
         case .highlighter: return "highlighter"
         case .eraser: return "eraser"
