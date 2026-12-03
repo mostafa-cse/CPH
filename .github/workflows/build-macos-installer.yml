@@ -1,0 +1,81 @@
+name: Build macOS GUI Installers & Run Tests
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+
+      - name: Run macOS Unit Tests
+        run: |
+          xcodebuild test \
+            -project CPH.xcodeproj \
+            -scheme CPH \
+            -destination 'platform=macOS' \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run iPadOS Simulator Unit Tests
+        run: |
+          IPAD_DEST=$(xcrun simctl list devices available | grep -E "iPad" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/' || true)
+          if [ -n "$IPAD_DEST" ]; then
+            echo "Testing on iPad Simulator ID: $IPAD_DEST"
+            xcodebuild test \
+              -project CPH.xcodeproj \
+              -scheme CPH \
+              -destination "platform=iOS Simulator,id=$IPAD_DEST"
+          else
+            echo "No iPad simulator found; verifying generic iOS build instead."
+            xcodebuild build \
+              -project CPH.xcodeproj \
+              -scheme CPH \
+              -destination 'generic/platform=iOS Simulator'
+          fi
+
+      - name: Verify iPadOS Device Build
+        run: |
+          xcodebuild build \
+            -project CPH.xcodeproj \
+            -scheme CPH \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build macOS GUI Installers (CPH.dmg & CPH-Installer.pkg)
+        run: |
+          chmod +x scripts/build-macos-installer.sh
+          ./scripts/build-macos-installer.sh
+
+      - name: Upload CPH.dmg and CPH-Installer.pkg Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CPH-macOS-Installers
+          path: |
+            dist/CPH.dmg
+            dist/CPH-Installer.pkg
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/CPH.dmg
+            dist/CPH-Installer.pkg

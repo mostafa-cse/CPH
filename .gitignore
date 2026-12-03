@@ -1,0 +1,13 @@
+# Xcode / Swift / macOS / Linux
+.DS_Store
+*.xcuserstate
+xcuserdata/
+DerivedData/
+build/
+.build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.dmg
+*.pkg
+.swiftpm/
