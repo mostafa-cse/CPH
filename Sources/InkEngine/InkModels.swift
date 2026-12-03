@@ -722,8 +722,8 @@ public final class InkController {
         trails[idx].points.append(LaserPoint(point: worldPoint, time: now))
         // Prune very old points from long continuous laser sessions.
         let cutoff = now - laserLifetime
-        if trails[idx].points.count > 4 {
-            trails[idx].points.removeAll { $0.time < cutoff && trails[idx].points.count > 3 }
+        while trails[idx].points.count > 3, let first = trails[idx].points.first, first.time < cutoff {
+            trails[idx].points.removeFirst()
         }
         laserTrailsByScope[scope] = trails
     }
