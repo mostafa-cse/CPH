@@ -118,6 +118,8 @@ final class GraphEngineTests: XCTestCase {
 
         // Store undo/redo, reverseAllEdges, clearGraph, and selection delete
         let store = GraphEditorStore()
+        store.tabs = [GraphWorkspaceTab(name: "EulerianTest", inputText: "")]
+        store.activeTabIndex = 0
         store.syncFromText("1 2 5\n2 3 7")
         XCTAssertEqual(store.currentTab.data.edges.count, 2)
         store.reverseAllEdges()
