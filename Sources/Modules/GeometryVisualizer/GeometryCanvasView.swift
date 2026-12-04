@@ -1104,7 +1104,7 @@ public struct GeometryCanvasView: View {
 
                 // Top-Right View Control Cluster (+ | − | Fit | 0,0 | Esc) & Bottom-Left Status Pill
                 VStack {
-                    let hasTopCenterOverlay = ink.activeTool != .none || (connectingPointID != nil && store.points.contains(where: { $0.id == connectingPointID }))
+                    let hasTopCenterOverlay = connectingPointID != nil && store.points.contains(where: { $0.id == connectingPointID })
                     let splitToolbar = canvasSize.width < 680 && hasTopCenterOverlay
 
                     VStack(spacing: 8) {
@@ -1215,9 +1215,7 @@ public struct GeometryCanvasView: View {
 
     @ViewBuilder
     private var pointsTopOverlayCenter: some View {
-        if ink.activeTool != .none {
-            WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
-        } else if let cid = connectingPointID, let cPt = store.points.first(where: { $0.id == cid }) {
+        if let cid = connectingPointID, let cPt = store.points.first(where: { $0.id == cid }) {
             HStack(spacing: 6) {
                 Circle().fill(Color(hex: "#38BDF8")).frame(width: 7, height: 7)
                 Text("Connecting from \(cPt.label) — click target point")

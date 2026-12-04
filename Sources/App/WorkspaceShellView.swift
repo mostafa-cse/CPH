@@ -12,6 +12,7 @@ public struct WorkspaceShellView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Namespace private var topBarNamespace
     @State private var isCompactLibrarySheetPresented = false
+    @State private var isInkStylePopoverPresented = false
     @State private var containerWidth: CGFloat = 1100
     @State private var isSidebarToggleHovered = false
     @State private var isThemeButtonHovered = false
@@ -41,7 +42,7 @@ public struct WorkspaceShellView: View {
     private var isMediumWidth: Bool { containerWidth < 1020 }
     private var isTwoRowTopBar: Bool {
         let needsIndexingPill = workspace.activeModule != .notebooks && workspace.activeModule != .graph
-        let threshold: CGFloat = needsIndexingPill ? 1200 : 1090
+        let threshold: CGFloat = needsIndexingPill ? 1240 : 1140
         return sizeClass == .compact || containerWidth < threshold
     }
 
@@ -493,104 +494,18 @@ public struct WorkspaceShellView: View {
                 ink.clearSelection()
             }
 
-            ProToolOrb(
-                icon: "pencil.tip",
-                isSelected: ink.activeTool == .fountainPen,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Fountain Pen (⌘⇧P)"
-            ) {
-                ink.selectTool(.fountainPen)
-            }
-
-            ProToolOrb(
-                icon: "pencil.line",
-                isSelected: ink.activeTool == .ballpointPen,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Ballpoint Pen"
-            ) {
-                ink.selectTool(.ballpointPen)
-            }
-
-            ProToolOrb(
-                icon: "pencil",
-                isSelected: ink.activeTool == .pencil,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Graphite Pencil"
-            ) {
-                ink.selectTool(.pencil)
-            }
-
-            ProToolOrb(
-                icon: "highlighter",
-                isSelected: ink.activeTool == .highlighter,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Highlighter"
-            ) {
-                ink.selectTool(.highlighter)
-            }
-
-            ProToolOrb(
-                icon: "eraser",
-                isSelected: ink.activeTool == .eraser,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Eraser (⌘⇧E)"
-            ) {
-                ink.selectTool(.eraser)
-            }
+            toolOrPopoverOrb(.fountainPen, icon: "pencil.tip", help: "Fountain Pen — Tap again for Colors & Size (⌘⇧P)")
+            toolOrPopoverOrb(.ballpointPen, icon: "pencil.line", help: "Ballpoint Pen — Tap again for Colors & Size")
+            toolOrPopoverOrb(.pencil, icon: "pencil", help: "Graphite Pencil — Tap again for Colors & Size")
+            toolOrPopoverOrb(.highlighter, icon: "highlighter", help: "Highlighter — Tap again for Colors & Size")
+            toolOrPopoverOrb(.eraser, icon: "eraser", help: "Eraser — Tap again for Stroke / Partial Mode (⌘⇧E)")
 
             Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
 
             // Selection, Active Recall & Presentation
-            ProToolOrb(
-                icon: "lasso",
-                isSelected: ink.activeTool == .lasso,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Lasso Select"
-            ) {
-                ink.selectTool(.lasso)
-            }
-
-            ProToolOrb(
-                icon: "rectangle.dashed",
-                isSelected: ink.activeTool == .tape,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Active-Recall Tape"
-            ) {
-                ink.selectTool(.tape)
-            }
-
-            ProToolOrb(
-                icon: "laser.burst",
-                isSelected: ink.activeTool == .laser,
-                accentColor: palette.accent,
-                size: orbSize,
-                iconSize: iconSize,
-                theme: workspace.themeMode,
-                help: "Laser Pointer (⌘⇧L)"
-            ) {
-                ink.selectTool(.laser)
-            }
+            toolOrPopoverOrb(.lasso, icon: "lasso", help: "Lasso Select — Tap again for Selection Actions")
+            toolOrPopoverOrb(.tape, icon: "rectangle.dashed", help: "Active-Recall Tape — Tap again for Tape Options")
+            toolOrPopoverOrb(.laser, icon: "laser.burst", help: "Laser Pointer — Tap again for Colors (⌘⇧L)")
 
             Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
 
@@ -612,6 +527,45 @@ public struct WorkspaceShellView: View {
                 quickInkPresetCircle(color: .adaptive, size: .fine, badge: "2.4")
                 quickInkPresetCircle(color: .rose, size: .medium, badge: "4.4")
                 quickInkPresetCircle(color: .amber, size: .fine, badge: "2.4")
+
+                Button {
+                    isInkStylePopoverPresented.toggle()
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(ink.inkColor.color(for: workspace.themeMode).opacity(0.22))
+                            .frame(width: 24, height: 24)
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(isInkStylePopoverPresented ? palette.accent : palette.textPrimary)
+                    }
+                    .frame(width: orbSize, height: orbSize)
+                    .overlay(
+                        Circle()
+                            .stroke(isInkStylePopoverPresented ? palette.accent : palette.border.opacity(0.65), lineWidth: isInkStylePopoverPresented ? 1.4 : 0.75)
+                    )
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Ink Color, Stroke Thickness, Shape Snap & Canvas Clear")
+                .popover(isPresented: $isInkStylePopoverPresented) {
+                    inkStylePopoverContent
+                }
+
+                let hasCanvasInk = !ink.strokes(for: scope).isEmpty || !ink.tapes(for: scope).isEmpty
+                Button {
+                    ink.clearScope(scope)
+                    workspace.showToast("Cleared canvas ink", kind: .info)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: iconSize, weight: .medium))
+                        .frame(width: orbSize, height: orbSize)
+                        .foregroundStyle(hasCanvasInk ? Color(hex: "#F43F5E") : palette.textMuted.opacity(0.35))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasCanvasInk)
+                .help("Clear Canvas Ink & Tape")
             }
 
             #if os(iOS)
@@ -636,6 +590,224 @@ public struct WorkspaceShellView: View {
             }
             #endif
         }
+    }
+
+    private func toolOrPopoverOrb(_ tool: InkToolKind, icon: String, help: String) -> some View {
+        ProToolOrb(
+            icon: icon,
+            isSelected: ink.activeTool == tool,
+            accentColor: palette.accent,
+            size: 27,
+            iconSize: 12.5,
+            theme: workspace.themeMode,
+            help: help
+        ) {
+            if ink.activeTool == tool {
+                isInkStylePopoverPresented.toggle()
+            } else {
+                ink.selectTool(tool)
+            }
+        }
+    }
+
+    private var inkStylePopoverContent: some View {
+        let scope = activeInkScope
+        let hasCanvasInk = !ink.strokes(for: scope).isEmpty || !ink.tapes(for: scope).isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Ink & Annotation Settings", systemImage: ink.activeTool == .none ? "pencil.tip" : ink.activeTool.systemImage)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text(ink.activeTool == .none ? "Ready" : ink.activeTool.label)
+                    .font(CPHFont.mono(10.5, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+            }
+
+            Divider().overlay(palette.border.opacity(0.6))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("COLOR")
+                    .font(CPHFont.mono(10, weight: .bold))
+                    .foregroundStyle(palette.textMuted)
+                HStack(spacing: 8) {
+                    ForEach(InkColorPreset.allCases) { preset in
+                        let selected = ink.inkColor == preset
+                        Button {
+                            withAnimation(.snappy(duration: 0.14)) {
+                                ink.inkColor = preset
+                                if !ink.activeTool.isDrawingInstrument { ink.selectTool(.fountainPen) }
+                            }
+                        } label: {
+                            Circle()
+                                .fill(preset.color(for: workspace.themeMode))
+                                .frame(width: 22, height: 22)
+                                .padding(3)
+                                .overlay(
+                                    Circle().stroke(selected ? palette.accent : palette.border.opacity(0.55), lineWidth: selected ? 2 : 0.8)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(preset.label)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("STROKE WEIGHT")
+                        .font(CPHFont.mono(10, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                    Spacer()
+                    Text(verbatim: String(format: "%.1fpt", ink.inkSize.width(for: ink.activeTool == .none ? .fountainPen : ink.activeTool)))
+                        .font(CPHFont.mono(10.5, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                }
+
+                HStack(spacing: 6) {
+                    ForEach(InkSizePreset.allCases) { sz in
+                        let selected = ink.inkSize == sz
+                        Button {
+                            withAnimation(.snappy(duration: 0.14)) { ink.inkSize = sz }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(selected ? palette.accentInk : palette.textPrimary)
+                                    .frame(width: sz == .fine ? 4.5 : (sz == .medium ? 7.5 : 10.5), height: sz == .fine ? 4.5 : (sz == .medium ? 7.5 : 10.5))
+                                Text(sz.label)
+                                    .font(CPHFont.mono(11, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? palette.accent : palette.surfaceElevated))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? palette.accent : palette.border, lineWidth: 0.8))
+                            .foregroundStyle(selected ? palette.accentInk : palette.textPrimary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Toggle("Shape Snap (Hold stroke end)", isOn: $ink.shapeRecognitionEnabled)
+                .font(.system(size: 12, weight: .medium))
+
+            #if os(iOS)
+            Toggle("Apple Pencil Only (Finger Pans)", isOn: $ink.pencilOnlyDraws)
+                .font(.system(size: 12, weight: .medium))
+            #endif
+
+            Divider().overlay(palette.border.opacity(0.6))
+
+            // Eraser Mode
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ERASER MODE")
+                    .font(CPHFont.mono(10, weight: .bold))
+                    .foregroundStyle(palette.textMuted)
+                HStack(spacing: 6) {
+                    ForEach([InkEraserMode.stroke, InkEraserMode.partial], id: \.self) { mode in
+                        let active = ink.eraserMode == mode
+                        Button {
+                            ink.eraserMode = mode
+                        } label: {
+                            Text(mode == .stroke ? "Whole Stroke" : "Partial Precision")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(active ? palette.accent : palette.surfaceElevated))
+                                .foregroundStyle(active ? palette.accentInk : palette.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if ink.activeTool == .laser {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("LASER COLOR")
+                        .font(CPHFont.mono(10, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                    HStack(spacing: 8) {
+                        ForEach(LaserColorPreset.allCases) { preset in
+                            let selected = ink.laserColor == preset
+                            Button {
+                                ink.laserColor = preset
+                            } label: {
+                                Circle()
+                                    .fill(preset.swatchColor)
+                                    .frame(width: 20, height: 20)
+                                    .padding(2)
+                                    .overlay(Circle().stroke(selected ? palette.accent : Color.clear, lineWidth: 1.8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            if ink.activeTool == .tape || !ink.tapes(for: scope).isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("ACTIVE-RECALL TAPE")
+                        .font(CPHFont.mono(10, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                    HStack(spacing: 6) {
+                        ForEach(["#D97706", "#3B82F6", "#10B981", "#E11D48"], id: \.self) { hex in
+                            let selected = ink.tapeColorHex.uppercased() == hex.uppercased()
+                            Button {
+                                ink.tapeColorHex = hex
+                            } label: {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 22, height: 14)
+                                    .padding(2)
+                                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? palette.accent : Color.clear, lineWidth: 1.5))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                        Button("Reveal") { ink.setAllTapesRevealed(true, scope: scope) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        Button("Hide") { ink.setAllTapesRevealed(false, scope: scope) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                    }
+                }
+            }
+
+            if !ink.selectedStrokeIDs.isEmpty {
+                HStack(spacing: 6) {
+                    Text("\(ink.selectedStrokeIDs.count) selected")
+                        .font(CPHFont.mono(11, weight: .semibold))
+                    Spacer()
+                    Button("Duplicate") { ink.duplicateSelectedStrokes(scope: scope) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    Button("Delete", role: .destructive) { ink.deleteSelectedStrokes(scope: scope) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                }
+            }
+
+            HStack {
+                Button(role: .destructive) {
+                    ink.clearScope(scope)
+                    workspace.showToast("Cleared canvas ink & tape", kind: .info)
+                } label: {
+                    Label("Clear Canvas Ink", systemImage: "trash")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .disabled(!hasCanvasInk)
+
+                Spacer()
+
+                Button("Done") { isInkStylePopoverPresented = false }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .background(palette.surface)
     }
 
     private func quickInkPresetCircle(color: InkColorPreset, size: InkSizePreset, badge: String) -> some View {

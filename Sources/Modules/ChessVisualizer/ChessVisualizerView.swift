@@ -1124,50 +1124,38 @@ public struct ChessVisualizerView: View {
 
                 // Unified Floating HUD (mirrors Matrix & Points & Geometry)
                 VStack {
-                    let splitToolbar = stageSize.width < 680 && ink.activeTool != .none
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            if isCompactWidth || !workspace.isSidebarVisible {
-                                Button {
-                                    if isCompactWidth {
-                                        isInspectorSheetPresented = true
-                                    } else {
-                                        withAnimation(.snappy(duration: 0.2)) { workspace.isSidebarVisible = true }
-                                    }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "sidebar.left")
-                                        if isCompactWidth {
-                                            Text("Chess")
-                                                .lineLimit(1)
-                                                .fixedSize(horizontal: true, vertical: false)
-                                        }
-                                    }
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(palette.surface.opacity(0.94), in: Capsule())
-                                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                                    .foregroundStyle(palette.textPrimary)
+                    HStack(spacing: 8) {
+                        if isCompactWidth || !workspace.isSidebarVisible {
+                            Button {
+                                if isCompactWidth {
+                                    isInspectorSheetPresented = true
+                                } else {
+                                    withAnimation(.snappy(duration: 0.2)) { workspace.isSidebarVisible = true }
                                 }
-                                .buttonStyle(.plain)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "sidebar.left")
+                                    if isCompactWidth {
+                                        Text("Chess")
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                }
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(palette.surface.opacity(0.94), in: Capsule())
+                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                .foregroundStyle(palette.textPrimary)
                             }
-
-                            Spacer(minLength: 4)
-
-                            if !splitToolbar && ink.activeTool != .none {
-                                WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
-                                Spacer(minLength: 4)
-                            }
-
-                            floatingViewCluster
+                            .buttonStyle(.plain)
                         }
 
-                        if splitToolbar {
-                            WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
-                        }
+                        Spacer(minLength: 4)
+
+                        floatingViewCluster
                     }
-                    .padding(.top, workspace.isFullDisplayMode ? 50 : 12)
+                    .padding(.top, workspace.isFullDisplayMode ? 58 : 12)
                     .padding(.horizontal, 12)
 
                     Spacer()

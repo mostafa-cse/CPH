@@ -1182,10 +1182,6 @@ public struct GraphEditorView: View {
         ["#2F81F7", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#06B6D4", "#EC4899", "#F97316", "#5B6B82", "#F0EEE9"]
     }
 
-    private var isWhiteboardToolActive: Bool {
-        ink.activeTool != .none
-    }
-
     public init(store: GraphEditorStore, ink: InkController, workspace: AppWorkspaceState) {
         self.store = store
         self.ink = ink
@@ -2904,15 +2900,8 @@ public struct GraphEditorView: View {
                 )
                 .allowsHitTesting(ink.activeTool != .none)
 
-                // Official Centered Floating WhiteboardToolbar, Connect Mode Banner, or Quick Selection Pill
-                if isWhiteboardToolActive {
-                    VStack {
-                        officialWhiteboardToolbar
-                            .padding(.top, 10)
-                        Spacer()
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                } else if let srcID = connectSourceNodeID {
+                // Connect Mode Banner or Quick Selection Pill
+                if let srcID = connectSourceNodeID {
                     let srcLbl = store.currentTab.data.nodes.first(where: { $0.id == srcID })?.label ?? srcID
                     VStack {
                         HStack(spacing: 8) {
@@ -2981,7 +2970,7 @@ public struct GraphEditorView: View {
                             Spacer()
                         }
                         .padding(.horizontal, 12)
-                        .padding(.top, isWhiteboardToolActive || connectSourceNodeID != nil || (!store.isInspectorOpen && (!store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty)) ? 54 : 12)
+                        .padding(.top, connectSourceNodeID != nil || (!store.isInspectorOpen && (!store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty)) ? 54 : 12)
                         Spacer()
                     }
                 }
@@ -3017,202 +3006,6 @@ public struct GraphEditorView: View {
                 }
             }
         }
-    }
-
-    // MARK: - Official Floating WhiteboardToolbar (Matching WhiteboardToolbar.tsx)
-
-    private var officialWhiteboardToolbar: some View {
-        let isLaser = ink.activeTool == .laser
-        let strokeCount = ink.strokes(for: inkScope).count + ink.tapes(for: inkScope).count
-        let barRow = HStack(spacing: 6) {
-            if isLaser {
-                HStack(spacing: 6) {
-                    ForEach(LaserColorPreset.allCases) { lc in
-                        let selected = ink.laserColor == lc
-                        Button {
-                            ink.laserColor = lc
-                        } label: {
-                            Circle()
-                                .fill(lc.swatchColor)
-                                .frame(width: 16, height: 16)
-                                .shadow(color: lc.haloColor.opacity(0.8), radius: 4)
-                                .padding(3)
-                                .overlay(
-                                    Circle().stroke(selected ? (studio.isLight ? studio.accent : Color.white) : Color.clear, lineWidth: 2)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help(lc.label)
-                    }
-                }
-
-                Rectangle().fill(studio.border).frame(width: 1, height: 16)
-
-                Text("Draw like a pen · fades gradually on release")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(studio.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                Button {
-                    ink.activeTool = .none
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("Done")
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(studio.isLight ? studio.accent : Color(hex: "#F0EEE9"), in: RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(studio.isLight ? Color.white : Color(hex: "#111318"))
-                }
-                .buttonStyle(.plain)
-            } else {
-                // Instruments: Pen | Highlight | Pencil | Eraser | Tape | Lasso (Unified Single-Accent Chrome)
-                HStack(spacing: 3) {
-                    wbToolChip("Pen", icon: "pencil.tip", tool: .fountainPen, activeBg: studio.accent, activeFg: studio.accentInk)
-                    wbToolChip("Highlight", icon: "highlighter", tool: .highlighter, activeBg: studio.accent, activeFg: studio.accentInk)
-                    wbToolChip("Pencil", icon: "pencil", tool: .pencil, activeBg: studio.accent, activeFg: studio.accentInk)
-                    wbToolChip("Eraser", icon: "eraser", tool: .eraser, activeBg: studio.accent, activeFg: studio.accentInk)
-                    wbToolChip("Tape", icon: "rectangle.dashed", tool: .tape, activeBg: studio.accent, activeFg: studio.accentInk)
-                    wbToolChip("Lasso", icon: "lasso", tool: .lasso, activeBg: studio.accent, activeFg: studio.accentInk)
-                }
-
-                Rectangle().fill(studio.border).frame(width: 1, height: 16)
-
-                // Ink Color Swatches
-                HStack(spacing: 4) {
-                    ForEach(InkColorPreset.allCases) { preset in
-                        let selected = ink.inkColor == preset
-                        Button {
-                            ink.inkColor = preset
-                            if ink.activeTool == .eraser || ink.activeTool == .lasso {
-                                ink.activeTool = .fountainPen
-                            }
-                        } label: {
-                            Circle()
-                                .fill(preset.color(for: workspace.themeMode))
-                                .frame(width: 15, height: 15)
-                                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
-                                .padding(2.5)
-                                .overlay(
-                                    Circle().stroke(selected ? (studio.isLight ? studio.accent : Color.white) : Color.clear, lineWidth: 1.8)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                Rectangle().fill(studio.border).frame(width: 1, height: 16)
-
-                // 3 Stroke Thickness Dots (Thin / Medium / Thick)
-                HStack(spacing: 3) {
-                    ForEach(InkSizePreset.allCases) { sz in
-                        let dot: CGFloat = sz == .fine ? 4.5 : (sz == .medium ? 7.5 : 11.0)
-                        let selected = ink.inkSize == sz
-                        Button {
-                            ink.inkSize = sz
-                        } label: {
-                            Circle()
-                                .fill(selected ? studio.textPrimary : studio.textMuted)
-                                .frame(width: dot, height: dot)
-                                .frame(width: 24, height: 24)
-                                .background(selected ? studio.bgHover : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
-                                        .stroke(selected ? studio.border : Color.clear, lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help("\(sz.label) stroke")
-                    }
-                }
-
-                Rectangle().fill(studio.border).frame(width: 1, height: 16)
-
-                // Clear Ink
-                Button {
-                    ink.clearScope(inkScope)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                        Text("Clear Ink")
-                            .font(.system(size: 11, weight: .medium))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .foregroundStyle(strokeCount > 0 ? Color(hex: "#F43F5E") : studio.textDisabled)
-                }
-                .buttonStyle(.plain)
-                .disabled(strokeCount == 0)
-
-                // Done
-                Button {
-                    ink.activeTool = .none
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("Done")
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(studio.isLight ? studio.accent : Color(hex: "#F0EEE9"), in: RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(studio.isLight ? Color.white : Color(hex: "#111318"))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-
-        return ViewThatFits(in: .horizontal) {
-            barRow
-                .fixedSize(horizontal: true, vertical: false)
-                .background(studio.bgSurface.opacity(0.96), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(studio.border, lineWidth: 1))
-                .shadow(color: .black.opacity(studio.isLight ? 0.12 : 0.45), radius: 14, y: 6)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                barRow
-            }
-            .frame(maxWidth: max(220, stageSize.width - 28))
-            .background(studio.bgSurface.opacity(0.96), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(studio.border, lineWidth: 1))
-            .shadow(color: .black.opacity(studio.isLight ? 0.12 : 0.45), radius: 14, y: 6)
-        }
-    }
-
-    private func wbToolChip(_ title: String, icon: String, tool: InkToolKind, activeBg: Color, activeFg: Color) -> some View {
-        let active = ink.activeTool == tool
-        return Button {
-            ink.activeTool = tool
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 11, weight: active ? .semibold : .medium))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(active ? (studio.isLight ? studio.accentSoftBg : activeBg) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(active && studio.isLight ? studio.accent : Color.clear, lineWidth: 1))
-            .foregroundStyle(active ? (studio.isLight ? studio.accent : activeFg) : studio.textSecondary)
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Contextual Selection Pill
