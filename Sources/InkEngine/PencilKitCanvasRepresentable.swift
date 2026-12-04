@@ -117,6 +117,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
     public var isEnabled: Bool
     public var pencilOnlyDraws: Bool
     public var brushStyle: LiveInkBrushStyle
+    public var committedRevision: Int
     public var onDirectStrokeCommitted: ([RawInkCaptureSample]) -> Void
     public var onPointerBegan: (CGPoint, Double) -> Void
     public var onPointerMoved: (CGPoint, Double) -> Void
@@ -131,6 +132,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         isEnabled: Bool,
         pencilOnlyDraws: Bool,
         brushStyle: LiveInkBrushStyle,
+        committedRevision: Int = 0,
         onDirectStrokeCommitted: @escaping ([RawInkCaptureSample]) -> Void = { _ in },
         onPointerBegan: @escaping (CGPoint, Double) -> Void,
         onPointerMoved: @escaping (CGPoint, Double) -> Void,
@@ -144,6 +146,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         self.isEnabled = isEnabled
         self.pencilOnlyDraws = pencilOnlyDraws
         self.brushStyle = brushStyle
+        self.committedRevision = committedRevision
         self.onDirectStrokeCommitted = onDirectStrokeCommitted
         self.onPointerBegan = onPointerBegan
         self.onPointerMoved = onPointerMoved
@@ -205,6 +208,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         uiView.pencilOnlyDraws = pencilOnlyDraws
         uiView.panRecognizer?.minimumNumberOfTouches = pencilOnlyDraws ? 1 : 2
         uiView.applyBrushStyle(brushStyle)
+        uiView.reconcileCommittedRevision(committedRevision)
         if !isEnabled {
             uiView.hideHoverAndClearLiveStroke()
         }
@@ -402,7 +406,10 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             if isPendingFingerConfirm {
                 let now = Date().timeIntervalSinceReferenceDate
                 let dist = hypot(pt.x - pendingStartPoint.x, pt.y - pendingStartPoint.y)
-                if dist >= 8.0 || (now - pendingStartTime) >= 0.08 {
+                let fineStylus = active.majorRadius <= 11.5
+                let minDist: CGFloat = fineStylus ? 3.5 : 8.0
+                let minDelay: TimeInterval = fineStylus ? 0.03 : 0.08
+                if dist >= minDist || (now - pendingStartTime) >= minDelay {
                     isPendingFingerConfirm = false
                     state = .began
                     owner.handleStrokeBeganAt(point: pendingStartPoint, force: pendingForce, timestamp: pendingStartTime)
@@ -499,10 +506,15 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         weak var pinchRecognizer: UIPinchGestureRecognizer?
 
         private let liveStrokeLayer = CAShapeLayer()
+        private let predictedStrokeLayer = CAShapeLayer()
         private let hoverRingLayer = CAShapeLayer()
+        private var pendingCommitEntries: [(revisionAtCommit: Int, layer: CAShapeLayer)] = []
+        private var lastObservedCommittedRevision: Int = 0
         private var isDrawingDirect = false
         private var rawSamples: [RawInkCaptureSample] = []
         private var smoothPath = CGMutablePath()
+        private var hasQuadSegment = false
+        private var lastMidpoint: CGPoint = .zero
 
         func notifyPencilActivity(_ active: Bool) {
             isPencilTouching = active
@@ -516,6 +528,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 liveStrokeLayer.path = nil
+                predictedStrokeLayer.path = nil
                 CATransaction.commit()
             } else {
                 onPointerEnded?()
@@ -532,6 +545,12 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             liveStrokeLayer.contentsScale = scale
             layer.addSublayer(liveStrokeLayer)
 
+            predictedStrokeLayer.fillColor = nil
+            predictedStrokeLayer.lineCap = .round
+            predictedStrokeLayer.lineJoin = .round
+            predictedStrokeLayer.contentsScale = scale
+            layer.addSublayer(predictedStrokeLayer)
+
             hoverRingLayer.fillColor = nil
             hoverRingLayer.lineWidth = 1.4
             hoverRingLayer.isHidden = true
@@ -544,7 +563,11 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             liveStrokeLayer.frame = bounds
+            predictedStrokeLayer.frame = bounds
             hoverRingLayer.frame = bounds
+            for entry in pendingCommitEntries {
+                entry.layer.frame = bounds
+            }
             CATransaction.commit()
         }
 
@@ -556,6 +579,9 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             liveStrokeLayer.strokeColor = style.strokeColor
             liveStrokeLayer.lineWidth = style.lineWidth
             liveStrokeLayer.opacity = style.opacity
+            predictedStrokeLayer.strokeColor = style.strokeColor
+            predictedStrokeLayer.lineWidth = style.lineWidth
+            predictedStrokeLayer.opacity = style.opacity
             hoverRingLayer.strokeColor = style.hoverRingColor
             if style.isLaser {
                 hoverRingLayer.fillColor = style.hoverRingColor
@@ -567,13 +593,36 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             CATransaction.commit()
         }
 
+        func reconcileCommittedRevision(_ newRevision: Int) {
+            lastObservedCommittedRevision = newRevision
+            guard !pendingCommitEntries.isEmpty else { return }
+            let resolved = pendingCommitEntries.filter { newRevision > $0.revisionAtCommit }
+            guard !resolved.isEmpty else { return }
+            pendingCommitEntries.removeAll { newRevision > $0.revisionAtCommit }
+            // Keep the pending CAShapeLayer visible through the current CoreAnimation render commit
+            // so SwiftUI's CommittedStrokesCanvasView is guaranteed on-screen before clearing.
+            DispatchQueue.main.async {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                for entry in resolved {
+                    entry.layer.removeFromSuperlayer()
+                }
+                CATransaction.commit()
+            }
+        }
+
         func hideHoverAndClearLiveStroke() {
             isDrawingDirect = false
             rawSamples.removeAll(keepingCapacity: true)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             liveStrokeLayer.path = nil
+            predictedStrokeLayer.path = nil
             hoverRingLayer.isHidden = true
+            for entry in pendingCommitEntries {
+                entry.layer.removeFromSuperlayer()
+            }
+            pendingCommitEntries.removeAll()
             CATransaction.commit()
         }
 
@@ -650,11 +699,26 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                         var shift = CGAffineTransform(translationX: t.x, y: t.y)
                         if let shifted = smoothPath.mutableCopy(using: &shift) {
                             smoothPath = shifted
+                            lastMidpoint.x += t.x
+                            lastMidpoint.y += t.y
                             CATransaction.begin()
                             CATransaction.setDisableActions(true)
                             liveStrokeLayer.path = smoothPath
+                            predictedStrokeLayer.path = nil
                             CATransaction.commit()
                         }
+                    }
+                    if !pendingCommitEntries.isEmpty {
+                        var shiftPending = CGAffineTransform(translationX: t.x, y: t.y)
+                        CATransaction.begin()
+                        CATransaction.setDisableActions(true)
+                        for entry in pendingCommitEntries {
+                            if let oldPath = entry.layer.path,
+                               let shifted = oldPath.mutableCopy(using: &shiftPending) {
+                                entry.layer.path = shifted
+                            }
+                        }
+                        CATransaction.commit()
                     }
                     onScrollPan?(CGSize(width: t.x, height: t.y))
                 }
@@ -721,6 +785,8 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
 
             if brushStyle.isDirectInkTool {
                 isDrawingDirect = true
+                hasQuadSegment = false
+                lastMidpoint = pt
                 rawSamples.removeAll(keepingCapacity: true)
                 rawSamples.reserveCapacity(128)
                 rawSamples.append(RawInkCaptureSample(screenPoint: pt, force: force, timestamp: timestamp))
@@ -733,6 +799,10 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                 liveStrokeLayer.lineWidth = brushStyle.lineWidth
                 liveStrokeLayer.opacity = brushStyle.opacity
                 liveStrokeLayer.path = smoothPath
+                predictedStrokeLayer.strokeColor = brushStyle.strokeColor
+                predictedStrokeLayer.lineWidth = brushStyle.lineWidth
+                predictedStrokeLayer.opacity = brushStyle.opacity
+                predictedStrokeLayer.path = nil
                 CATransaction.commit()
             } else {
                 onPointerBegan?(pt, force)
@@ -744,6 +814,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             let coalesced = event.coalescedTouches(for: touch) ?? [touch]
             if isDrawingDirect {
                 let now = Date().timeIntervalSinceReferenceDate
+                var addedAny = false
                 for sample in coalesced {
                     let pt = sample.preciseLocation(in: self)
                     if let last = rawSamples.last {
@@ -752,6 +823,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                         if dx * dx + dy * dy < 0.36 { continue }
                     }
                     rawSamples.append(RawInkCaptureSample(screenPoint: pt, force: normalizedForce(sample), timestamp: now))
+                    addedAny = true
                     let count = rawSamples.count
                     if count == 2 {
                         let p0 = rawSamples[0].screenPoint
@@ -760,25 +832,37 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                         smoothPath = CGMutablePath()
                         smoothPath.move(to: p0)
                         smoothPath.addLine(to: mid)
+                        hasQuadSegment = true
+                        lastMidpoint = mid
                     } else if count >= 3 {
                         let prev = rawSamples[count - 2].screenPoint
                         let curr = rawSamples[count - 1].screenPoint
                         let mid = CGPoint(x: (prev.x + curr.x) * 0.5, y: (prev.y + curr.y) * 0.5)
                         smoothPath.addQuadCurve(to: mid, control: prev)
+                        hasQuadSegment = true
+                        lastMidpoint = mid
                     }
                 }
-                let display = smoothPath.mutableCopy() ?? smoothPath
+
+                let tailPath = CGMutablePath()
                 if let lastPt = rawSamples.last?.screenPoint {
-                    display.addLine(to: lastPt)
-                }
-                if let predicted = event.predictedTouches(for: touch) {
-                    for p in predicted {
-                        display.addLine(to: p.preciseLocation(in: self))
+                    tailPath.move(to: hasQuadSegment ? lastMidpoint : lastPt)
+                    if hasQuadSegment {
+                        tailPath.addLine(to: lastPt)
+                    }
+                    if let predicted = event.predictedTouches(for: touch) {
+                        for p in predicted {
+                            tailPath.addLine(to: p.preciseLocation(in: self))
+                        }
                     }
                 }
+
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                liveStrokeLayer.path = display
+                if addedAny {
+                    liveStrokeLayer.path = smoothPath
+                }
+                predictedStrokeLayer.path = tailPath
                 CATransaction.commit()
             } else {
                 for sample in coalesced {
@@ -792,10 +876,46 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                 isDrawingDirect = false
                 let finished = rawSamples
                 rawSamples.removeAll(keepingCapacity: true)
+                if let lastPt = finished.last?.screenPoint, hasQuadSegment {
+                    smoothPath.addLine(to: lastPt)
+                }
+
+                let pending = CAShapeLayer()
+                let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2.0
+                pending.frame = bounds
+                pending.contentsScale = scale
+                pending.fillColor = nil
+                pending.lineCap = .round
+                pending.lineJoin = .round
+                pending.strokeColor = brushStyle.strokeColor
+                pending.lineWidth = brushStyle.lineWidth
+                pending.opacity = brushStyle.opacity
+                pending.path = smoothPath
+
+                if pendingCommitEntries.count > 16 {
+                    let overflow = pendingCommitEntries.removeFirst()
+                    overflow.layer.removeFromSuperlayer()
+                }
+                let entryRev = lastObservedCommittedRevision
+                pendingCommitEntries.append((revisionAtCommit: entryRev, layer: pending))
+
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
+                layer.insertSublayer(pending, below: liveStrokeLayer)
                 liveStrokeLayer.path = nil
+                predictedStrokeLayer.path = nil
                 CATransaction.commit()
+
+                // Safety expiry in case layer was locked or commit rejected without incrementing revision.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak pending] in
+                    guard let self, let pending else { return }
+                    self.pendingCommitEntries.removeAll { $0.layer === pending }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    pending.removeFromSuperlayer()
+                    CATransaction.commit()
+                }
+
                 if !finished.isEmpty {
                     onDirectStrokeCommitted?(finished)
                 }

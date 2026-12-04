@@ -494,20 +494,23 @@ public final class InkController {
     private static let pencilOnlyDefaultsKey = "cph_ink_pencil_only_draws_v1"
 
     /// Strokes & tape strips keyed by workspace scope (e.g., "graph", "matrix", "points", "geometry", "chess", or notebook page UUID).
-    public var strokesByScope: [String: [InkStroke]] = [:]
+    public var strokesByScope: [String: [InkStroke]] = [:] {
+        didSet { strokesRevision &+= 1 }
+    }
+    public var strokesRevision: Int = 0
     public var tapesByScope: [String: [TapeStrip]] = [:]
     public var selectedStrokeIDs: Set<UUID> = []
 
     /// Transient laser trails per scope (fading out over ~1.05s).
     public var laserTrailsByScope: [String: [LaserTrail]] = [:]
 
-    private var undoStacks: [String: [[InkStroke]]] = [:]
-    private var redoStacks: [String: [[InkStroke]]] = [:]
+    @ObservationIgnored private var undoStacks: [String: [[InkStroke]]] = [:]
+    @ObservationIgnored private var redoStacks: [String: [[InkStroke]]] = [:]
     private let maxHistory = 40
     public let laserLifetime: TimeInterval = 1.05
     private let store: WorkspaceStore?
     private let storageKey = "ink_annotations_v1"
-    private var pendingSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
 
     private struct InkSnapshot: Codable, Sendable {
         var strokesByScope: [String: [InkStroke]]
@@ -543,7 +546,10 @@ public final class InkController {
         let key = storageKey
         pendingSaveTask?.cancel()
         pendingSaveTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(1200))
+            while let s = self, !Task.isCancelled, s.isActivelyDrawingWithPencil {
+                try? await Task.sleep(for: .milliseconds(800))
+            }
             guard !Task.isCancelled, let self else { return }
             let snapshot = InkSnapshot(strokesByScope: self.strokesByScope, tapesByScope: self.tapesByScope)
             Task.detached(priority: .utility) {

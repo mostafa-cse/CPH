@@ -428,54 +428,17 @@ public struct WorkspaceShellView: View {
 
         return HStack(spacing: 2) {
             if includeUndoRedo {
-                let canUndoAny = ink.canUndo(scope: scope)
-                    || (workspace.activeModule == .graph && graphStore.canUndo)
-                    || (workspace.activeModule == .matrix && matrixStore.canUndo)
-                    || (workspace.activeModule == .points && pointsStore.canUndo)
-                let canRedoAny = ink.canRedo(scope: scope)
-                    || (workspace.activeModule == .graph && graphStore.canRedo)
-                    || (workspace.activeModule == .matrix && matrixStore.canRedo)
-                    || (workspace.activeModule == .points && pointsStore.canRedo)
-
-                Button {
-                    if ink.canUndo(scope: scope) {
-                        ink.undo(scope: scope)
-                    } else if workspace.activeModule == .graph && graphStore.canUndo {
-                        graphStore.undo()
-                    } else if workspace.activeModule == .matrix && matrixStore.canUndo {
-                        matrixStore.undo()
-                    } else if workspace.activeModule == .points && pointsStore.canUndo {
-                        pointsStore.undo()
-                    }
-                } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: iconSize, weight: .semibold))
-                        .frame(width: orbSize, height: orbSize)
-                        .foregroundStyle(canUndoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
-                }
-                .buttonStyle(.plain)
-                .disabled(!canUndoAny)
-                .help("Undo (⌥⌘Z)")
-
-                Button {
-                    if ink.canRedo(scope: scope) {
-                        ink.redo(scope: scope)
-                    } else if workspace.activeModule == .graph && graphStore.canRedo {
-                        graphStore.redo()
-                    } else if workspace.activeModule == .matrix && matrixStore.canRedo {
-                        matrixStore.redo()
-                    } else if workspace.activeModule == .points && pointsStore.canRedo {
-                        pointsStore.redo()
-                    }
-                } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.system(size: iconSize, weight: .semibold))
-                        .frame(width: orbSize, height: orbSize)
-                        .foregroundStyle(canRedoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
-                }
-                .buttonStyle(.plain)
-                .disabled(!canRedoAny)
-                .help("Redo (⇧⌥⌘Z)")
+                InkHistoryButtonsView(
+                    ink: ink,
+                    scope: scope,
+                    activeModule: workspace.activeModule,
+                    graphStore: graphStore,
+                    matrixStore: matrixStore,
+                    pointsStore: pointsStore,
+                    orbSize: orbSize,
+                    iconSize: iconSize,
+                    palette: palette
+                )
 
                 Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
             }
@@ -552,20 +515,14 @@ public struct WorkspaceShellView: View {
                     inkStylePopoverContent
                 }
 
-                let hasCanvasInk = !ink.strokes(for: scope).isEmpty || !ink.tapes(for: scope).isEmpty
-                Button {
-                    ink.clearScope(scope)
-                    workspace.showToast("Cleared canvas ink", kind: .info)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: iconSize, weight: .medium))
-                        .frame(width: orbSize, height: orbSize)
-                        .foregroundStyle(hasCanvasInk ? Color(hex: "#F43F5E") : palette.textMuted.opacity(0.35))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!hasCanvasInk)
-                .help("Clear Canvas Ink & Tape")
+                InkClearTrashOrb(
+                    ink: ink,
+                    scope: scope,
+                    workspace: workspace,
+                    orbSize: orbSize,
+                    iconSize: iconSize,
+                    palette: palette
+                )
             }
 
             #if os(iOS)
@@ -1099,6 +1056,99 @@ public struct WorkspaceShellView: View {
         }
         .padding(22)
         .frame(minWidth: 320, idealWidth: 480, maxWidth: 540)
+    }
+}
+
+private struct InkHistoryButtonsView: View {
+    @Bindable var ink: InkController
+    let scope: String
+    let activeModule: CPHModule
+    @Bindable var graphStore: GraphEditorStore
+    @Bindable var matrixStore: MatrixStore
+    @Bindable var pointsStore: GeometryStore
+    let orbSize: CGFloat
+    let iconSize: CGFloat
+    let palette: CPHPalette
+
+    var body: some View {
+        let _ = ink.strokesRevision
+        let canUndoAny = ink.canUndo(scope: scope)
+            || (activeModule == .graph && graphStore.canUndo)
+            || (activeModule == .matrix && matrixStore.canUndo)
+            || (activeModule == .points && pointsStore.canUndo)
+        let canRedoAny = ink.canRedo(scope: scope)
+            || (activeModule == .graph && graphStore.canRedo)
+            || (activeModule == .matrix && matrixStore.canRedo)
+            || (activeModule == .points && pointsStore.canRedo)
+
+        HStack(spacing: 2) {
+            Button {
+                if ink.canUndo(scope: scope) {
+                    ink.undo(scope: scope)
+                } else if activeModule == .graph && graphStore.canUndo {
+                    graphStore.undo()
+                } else if activeModule == .matrix && matrixStore.canUndo {
+                    matrixStore.undo()
+                } else if activeModule == .points && pointsStore.canUndo {
+                    pointsStore.undo()
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: iconSize, weight: .semibold))
+                    .frame(width: orbSize, height: orbSize)
+                    .foregroundStyle(canUndoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canUndoAny)
+            .help("Undo (⌥⌘Z)")
+
+            Button {
+                if ink.canRedo(scope: scope) {
+                    ink.redo(scope: scope)
+                } else if activeModule == .graph && graphStore.canRedo {
+                    graphStore.redo()
+                } else if activeModule == .matrix && matrixStore.canRedo {
+                    matrixStore.redo()
+                } else if activeModule == .points && pointsStore.canRedo {
+                    pointsStore.redo()
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .font(.system(size: iconSize, weight: .semibold))
+                    .frame(width: orbSize, height: orbSize)
+                    .foregroundStyle(canRedoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canRedoAny)
+            .help("Redo (⇧⌥⌘Z)")
+        }
+    }
+}
+
+private struct InkClearTrashOrb: View {
+    @Bindable var ink: InkController
+    let scope: String
+    @Bindable var workspace: AppWorkspaceState
+    let orbSize: CGFloat
+    let iconSize: CGFloat
+    let palette: CPHPalette
+
+    var body: some View {
+        let _ = ink.strokesRevision
+        let hasCanvasInk = !ink.strokes(for: scope).isEmpty || !ink.tapes(for: scope).isEmpty
+        Button {
+            ink.clearScope(scope)
+            workspace.showToast("Cleared canvas ink", kind: .info)
+        } label: {
+            Image(systemName: "trash")
+                .font(.system(size: iconSize, weight: .medium))
+                .frame(width: orbSize, height: orbSize)
+                .foregroundStyle(hasCanvasInk ? Color(hex: "#F43F5E") : palette.textMuted.opacity(0.35))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasCanvasInk)
+        .help("Clear Canvas Ink & Tape")
     }
 }
 

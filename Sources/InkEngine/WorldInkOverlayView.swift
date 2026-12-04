@@ -50,7 +50,7 @@ private final class CachedStrokeGeometry {
         self.unifiedPath = Self.buildSmoothQuadPath(worldPts)
 
         if stroke.tool == .fountainPen && worldPts.count >= 3 {
-            let bucketCount = 5
+            let bucketCount = 3
             let baseW = CGFloat(stroke.baseWidth)
             let minW = max(1.0, baseW * 0.60)
             let maxW = max(minW + 0.35, baseW * 1.35)
@@ -134,6 +134,11 @@ private final class InkWorldPathCache {
         cache.countLimit = 4000
     }
 
+    @discardableResult
+    func prewarm(_ stroke: InkStroke) -> CachedStrokeGeometry {
+        geometry(for: stroke)
+    }
+
     func geometry(for stroke: InkStroke) -> CachedStrokeGeometry {
         let first = stroke.points.first
         let last = stroke.points.last
@@ -149,14 +154,26 @@ private final class InkWorldPathCache {
 
 // MARK: - Isolated Committed Strokes Layer (Never Invalidated by Draft, Hover, Tape or Laser!)
 
-private struct CommittedStrokesCanvasView: View {
+private struct CommittedStrokesCanvasView: View, Equatable {
     let strokes: [InkStroke]
+    let strokesRevision: Int
     let selectedStrokeIDs: Set<UUID>
     let theme: CPHThemeMode
     let transform: CanvasViewportTransform
     let hiddenLayerIDs: Set<UUID>
     let layerOrder: [UUID]
     let layerOpacities: [UUID: Double]
+
+    static func == (lhs: CommittedStrokesCanvasView, rhs: CommittedStrokesCanvasView) -> Bool {
+        lhs.strokesRevision == rhs.strokesRevision
+            && lhs.strokes.count == rhs.strokes.count
+            && lhs.selectedStrokeIDs == rhs.selectedStrokeIDs
+            && lhs.theme == rhs.theme
+            && lhs.transform == rhs.transform
+            && lhs.hiddenLayerIDs == rhs.hiddenLayerIDs
+            && lhs.layerOrder == rhs.layerOrder
+            && lhs.layerOpacities == rhs.layerOpacities
+    }
 
     var body: some View {
         Canvas(opaque: false, colorMode: .nonLinear, rendersAsynchronously: false) { context, size in
@@ -348,6 +365,7 @@ public struct WorldInkOverlayView: View {
             // 1A. Isolated World-Space Cached Committed Strokes (never redrawn while writing a live stroke!)
             CommittedStrokesCanvasView(
                 strokes: ink.strokes(for: scope),
+                strokesRevision: ink.strokesRevision,
                 selectedStrokeIDs: ink.selectedStrokeIDs,
                 theme: theme,
                 transform: transform,
@@ -355,6 +373,7 @@ public struct WorldInkOverlayView: View {
                 layerOrder: layerOrder,
                 layerOpacities: layerOpacities
             )
+            .equatable()
 
             // 1B. Lasso / Tape Preview Layer (only mounted when actively dragging Lasso or Tape)
             if !draftLasso.isEmpty || draftTapeOrigin != nil {
@@ -438,6 +457,7 @@ public struct WorldInkOverlayView: View {
             isEnabled: active,
             pencilOnlyDraws: ink.pencilOnlyDraws && ink.activeTool != .laser,
             brushStyle: liveBrushStyle,
+            committedRevision: ink.strokesRevision,
             onDirectStrokeCommitted: { samples in commitDirectStroke(samples) },
             onPointerBegan: { pt, force in handlePointerBegan(screenPoint: pt, force: force) },
             onPointerMoved: { pt, force in handlePointerMoved(screenPoint: pt, force: force) },
@@ -477,7 +497,6 @@ public struct WorldInkOverlayView: View {
 
     private func finalizeAndAddStroke(_ worldSamples: [InkSamplePoint]) {
         guard !worldSamples.isEmpty else { return }
-        let now = Date().timeIntervalSinceReferenceDate
         let simplified = InkGeometry.simplify(worldSamples)
         var stroke = InkStroke(
             layerId: activeLayerID,
@@ -486,15 +505,16 @@ public struct WorldInkOverlayView: View {
             baseWidth: Double(ink.inkSize.width(for: ink.activeTool)),
             points: simplified
         )
-        // Brief hold-at-end triggers geometric shape snapping (line / circle / rectangle).
+        // Brief deliberate hold-at-end triggers geometric shape snapping (line / circle / rectangle).
         if ink.shapeRecognitionEnabled,
            worldSamples.count >= 8,
            let last = worldSamples.last,
            let earlier = worldSamples.dropLast(1).last,
-           (last.timestamp - earlier.timestamp) > 0.24 || (now - last.timestamp) > 0.24,
+           (last.timestamp - earlier.timestamp) > 0.24,
            let snapped = ShapeRecognizer.recognizeAndSnap(points: worldSamples, stroke: stroke) {
             stroke = snapped
         }
+        InkWorldPathCache.shared.prewarm(stroke)
         // Debounced background save so rapid writing never blocks the UI thread between letters!
         ink.addStroke(stroke, scope: scope, immediateSave: false)
     }
