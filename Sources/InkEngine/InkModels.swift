@@ -480,9 +480,18 @@ public final class InkController {
     public var inkSize: InkSizePreset = .medium
     public var eraserMode: InkEraserMode = .stroke
     public var laserColor: LaserColorPreset = .rose
-    public var pencilOnlyDraws: Bool = false
+    public var pencilOnlyDraws: Bool {
+        didSet {
+            if store != nil {
+                UserDefaults.standard.set(pencilOnlyDraws, forKey: Self.pencilOnlyDefaultsKey)
+            }
+        }
+    }
+    @ObservationIgnored public var isActivelyDrawingWithPencil: Bool = false
     public var shapeRecognitionEnabled: Bool = true
     public var tapeColorHex: String = "#F59E0B"
+
+    private static let pencilOnlyDefaultsKey = "cph_ink_pencil_only_draws_v1"
 
     /// Strokes & tape strips keyed by workspace scope (e.g., "graph", "matrix", "points", "geometry", "chess", or notebook page UUID).
     public var strokesByScope: [String: [InkStroke]] = [:]
@@ -507,6 +516,16 @@ public final class InkController {
 
     public init(store: WorkspaceStore? = .shared) {
         self.store = store
+        #if os(iOS)
+        let defaultPencilOnly = true
+        #else
+        let defaultPencilOnly = false
+        #endif
+        if store != nil, UserDefaults.standard.object(forKey: Self.pencilOnlyDefaultsKey) != nil {
+            self.pencilOnlyDraws = UserDefaults.standard.bool(forKey: Self.pencilOnlyDefaultsKey)
+        } else {
+            self.pencilOnlyDraws = defaultPencilOnly
+        }
         load()
     }
 

@@ -439,7 +439,8 @@ public struct WorldInkOverlayView: View {
             onPointerBegan: { pt, force in handlePointerBegan(screenPoint: pt, force: force) },
             onPointerMoved: { pt, force in handlePointerMoved(screenPoint: pt, force: force) },
             onPointerEnded: { handlePointerEnded() },
-            onDoubleTapPencil: { ink.togglePencilEraser() }
+            onDoubleTapPencil: { ink.togglePencilEraser() },
+            onPencilActivityChanged: { ink.isActivelyDrawingWithPencil = $0 }
         )
         #elseif os(macOS)
         MacInkInputCaptureView(

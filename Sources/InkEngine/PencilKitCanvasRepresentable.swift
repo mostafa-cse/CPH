@@ -122,6 +122,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
     public var onPointerMoved: (CGPoint, Double) -> Void
     public var onPointerEnded: () -> Void
     public var onDoubleTapPencil: () -> Void
+    public var onPencilActivityChanged: (Bool) -> Void
 
     public init(
         isEnabled: Bool,
@@ -131,7 +132,8 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         onPointerBegan: @escaping (CGPoint, Double) -> Void,
         onPointerMoved: @escaping (CGPoint, Double) -> Void,
         onPointerEnded: @escaping () -> Void,
-        onDoubleTapPencil: @escaping () -> Void
+        onDoubleTapPencil: @escaping () -> Void,
+        onPencilActivityChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         self.isEnabled = isEnabled
         self.pencilOnlyDraws = pencilOnlyDraws
@@ -141,6 +143,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         self.onPointerMoved = onPointerMoved
         self.onPointerEnded = onPointerEnded
         self.onDoubleTapPencil = onDoubleTapPencil
+        self.onPencilActivityChanged = onPencilActivityChanged
     }
 
     public func makeUIView(context: Context) -> CaptureUIView {
@@ -176,6 +179,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         uiView.onPointerBegan = onPointerBegan
         uiView.onPointerMoved = onPointerMoved
         uiView.onPointerEnded = onPointerEnded
+        uiView.onPencilActivityChanged = onPencilActivityChanged
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -190,11 +194,21 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         }
     }
 
-    /// Zero-delay gesture recognizer that claims pen/finger drawing immediately on touch down,
-    /// preventing ancestor SwiftUI `DragGesture` / `MagnifyGesture` / `ScrollView` from cancelling strokes.
+    /// Zero-delay Noteful-style gesture recognizer:
+    /// - Apple Pencil (`.pencil`) begins immediately at 0ms and always preempts hand touches.
+    /// - Palm/wrist touches (`majorRadius > 16`, multi-touch, or non-pencil in Pencil Only mode) are ignored
+    ///   without transitioning to `.failed`, so resting your hand never blocks Apple Pencil.
+    /// - When Draw-with-Finger is enabled (`pencilOnlyDraws == false`), brief single-finger confirmation
+    ///   (hold >= 80ms or drag >= 8pt) prevents stray palm/wrist scribbles while keeping intentional writing smooth.
     public final class ImmediateInkGestureRecognizer: UIGestureRecognizer {
         weak var ownerView: CaptureUIView?
         private var activeTouch: UITouch?
+        private var isPendingFingerConfirm = false
+        private var pendingStartPoint: CGPoint = .zero
+        private var pendingStartTime: TimeInterval = 0
+        private var pendingForce: Double = 0.5
+        private var activeStartPoint: CGPoint = .zero
+        private var activeMaxTravel: CGFloat = 0
 
         init(ownerView: CaptureUIView) {
             self.ownerView = ownerView
@@ -221,53 +235,190 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             false
         }
 
+        private func isLikelyPalm(_ touch: UITouch, in view: UIView) -> Bool {
+            if touch.type == .pencil { return false }
+            if touch.majorRadius > 16.0 { return true }
+            return false
+        }
+
+        private func directTouchCount(in event: UIEvent) -> Int {
+            event.allTouches?.reduce(into: 0) { count, t in
+                if t.type == .direct && t.phase != .ended && t.phase != .cancelled {
+                    count += 1
+                }
+            } ?? 0
+        }
+
         override public func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let owner = ownerView, owner.isEnabled else {
                 state = .failed
                 return
             }
 
-            if activeTouch == nil {
-                let chosen: UITouch?
-                if owner.pencilOnlyDraws {
-                    chosen = touches.first(where: { $0.type == .pencil })
-                } else {
-                    chosen = touches.first(where: { $0.type == .pencil }) ?? touches.first
+            let now = Date().timeIntervalSinceReferenceDate
+
+            // 1. Apple Pencil always gets immediate 0ms priority and preempts any hand/finger touch.
+            if let pencilTouch = touches.first(where: { $0.type == .pencil }) {
+                for t in touches where t !== pencilTouch {
+                    ignore(t, for: event)
                 }
-                guard let touch = chosen else {
-                    if owner.pencilOnlyDraws, event.allTouches?.contains(where: { $0.type == .pencil }) != true {
-                        state = .failed
+                if let prev = activeTouch, prev !== pencilTouch {
+                    if prev.type != .pencil {
+                        if isPendingFingerConfirm {
+                            isPendingFingerConfirm = false
+                        } else if activeMaxTravel < 28.0 {
+                            owner.abortActiveDirectStroke()
+                        } else {
+                            owner.handleStrokeEnded(touch: prev)
+                        }
+                        ignore(prev, for: event)
+                        activeTouch = nil
+                    } else {
+                        return
                     }
-                    return
                 }
-                activeTouch = touch
+                activeTouch = pencilTouch
+                isPendingFingerConfirm = false
+                activeStartPoint = pencilTouch.preciseLocation(in: owner)
+                activeMaxTravel = 0
+                owner.lastPencilTouchTime = now
+                owner.notifyPencilActivity(true)
                 state = .began
-                owner.handleStrokeBegan(touch: touch)
+                owner.handleStrokeBegan(touch: pencilTouch)
+                return
+            }
+
+            // 2. Non-pencil touches: ignore cleanly (never set `.failed` so Pencil is never locked out!).
+            if owner.pencilOnlyDraws {
+                for t in touches { ignore(t, for: event) }
+                return
+            }
+
+            // 3. Draw-with-Finger enabled: reject if Pencil is active, just lifted (< 0.65s), multi-touch, or palm-sized.
+            if activeTouch != nil {
+                for t in touches { ignore(t, for: event) }
+                return
+            }
+            if (now - owner.lastPencilTouchTime) < 0.65 || directTouchCount(in: event) > 1 {
+                for t in touches { ignore(t, for: event) }
+                return
+            }
+
+            let candidate = touches.first(where: { !isLikelyPalm($0, in: owner) })
+            for t in touches where t !== candidate {
+                ignore(t, for: event)
+            }
+            guard let fingerTouch = candidate else { return }
+
+            activeTouch = fingerTouch
+            activeStartPoint = fingerTouch.preciseLocation(in: owner)
+            activeMaxTravel = 0
+            if owner.brushStyle.isDirectInkTool {
+                // Noteful-style brief intentional confirmation before committing finger ink
+                isPendingFingerConfirm = true
+                pendingStartPoint = activeStartPoint
+                pendingStartTime = now
+                pendingForce = owner.normalizedForce(fingerTouch)
+            } else {
+                isPendingFingerConfirm = false
+                state = .began
+                owner.handleStrokeBegan(touch: fingerTouch)
             }
         }
 
         override public func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let active = activeTouch, touches.contains(active), let owner = ownerView else { return }
+            let pt = active.preciseLocation(in: owner)
+            activeMaxTravel = max(activeMaxTravel, hypot(pt.x - activeStartPoint.x, pt.y - activeStartPoint.y))
+
+            if active.type == .pencil {
+                owner.lastPencilTouchTime = Date().timeIntervalSinceReferenceDate
+                state = .changed
+                owner.handleStrokeMoved(touch: active, event: event)
+                return
+            }
+
+            // Reject mid-stroke if palm expands or a second direct touch lands (pinch/palm rest)
+            if isLikelyPalm(active, in: owner) || directTouchCount(in: event) > 1 {
+                if isPendingFingerConfirm {
+                    isPendingFingerConfirm = false
+                } else if activeMaxTravel < 28.0 {
+                    owner.abortActiveDirectStroke()
+                } else {
+                    owner.handleStrokeEnded(touch: active)
+                }
+                ignore(active, for: event)
+                activeTouch = nil
+                state = .cancelled
+                return
+            }
+
+            if isPendingFingerConfirm {
+                let now = Date().timeIntervalSinceReferenceDate
+                let dist = hypot(pt.x - pendingStartPoint.x, pt.y - pendingStartPoint.y)
+                if dist >= 8.0 || (now - pendingStartTime) >= 0.08 {
+                    isPendingFingerConfirm = false
+                    state = .began
+                    owner.handleStrokeBeganAt(point: pendingStartPoint, force: pendingForce, timestamp: pendingStartTime)
+                    owner.handleStrokeMoved(touch: active, event: event)
+                }
+                return
+            }
+
             state = .changed
             owner.handleStrokeMoved(touch: active, event: event)
         }
 
         override public func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let active = activeTouch, touches.contains(active), let owner = ownerView else { return }
+            let wasPencil = (active.type == .pencil)
             activeTouch = nil
+
+            if isPendingFingerConfirm {
+                isPendingFingerConfirm = false
+                let now = Date().timeIntervalSinceReferenceDate
+                if (now - pendingStartTime) >= 0.07 {
+                    state = .began
+                    owner.handleStrokeBeganAt(point: pendingStartPoint, force: pendingForce, timestamp: pendingStartTime)
+                    state = .ended
+                    owner.handleStrokeEnded(touch: active)
+                } else {
+                    state = .cancelled
+                }
+                return
+            }
+
             state = .ended
             owner.handleStrokeEnded(touch: active)
+            if wasPencil {
+                owner.lastPencilTouchTime = Date().timeIntervalSinceReferenceDate
+                owner.notifyPencilActivity(false)
+            }
         }
 
         override public func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let active = activeTouch, touches.contains(active), let owner = ownerView else { return }
+            let wasPencil = (active.type == .pencil)
             activeTouch = nil
+
+            if isPendingFingerConfirm {
+                isPendingFingerConfirm = false
+                state = .cancelled
+                return
+            }
+
             state = .cancelled
             owner.handleStrokeEnded(touch: active)
+            if wasPencil {
+                owner.lastPencilTouchTime = Date().timeIntervalSinceReferenceDate
+                owner.notifyPencilActivity(false)
+            }
         }
 
         override public func reset() {
             activeTouch = nil
+            isPendingFingerConfirm = false
+            ownerView?.notifyPencilActivity(false)
             super.reset()
         }
     }
@@ -289,12 +440,31 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         var onPointerBegan: ((CGPoint, Double) -> Void)?
         var onPointerMoved: ((CGPoint, Double) -> Void)?
         var onPointerEnded: (() -> Void)?
+        var onPencilActivityChanged: ((Bool) -> Void)?
+        var lastPencilTouchTime: TimeInterval = 0
 
         private let liveStrokeLayer = CAShapeLayer()
         private let hoverRingLayer = CAShapeLayer()
         private var isDrawingDirect = false
         private var rawSamples: [RawInkCaptureSample] = []
         private var smoothPath = CGMutablePath()
+
+        func notifyPencilActivity(_ active: Bool) {
+            onPencilActivityChanged?(active)
+        }
+
+        func abortActiveDirectStroke() {
+            if isDrawingDirect {
+                isDrawingDirect = false
+                rawSamples.removeAll(keepingCapacity: true)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                liveStrokeLayer.path = nil
+                CATransaction.commit()
+            } else {
+                onPointerEnded?()
+            }
+        }
 
         func setupLayers() {
             layer.masksToBounds = true
@@ -393,7 +563,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             }
         }
 
-        private func normalizedForce(_ touch: UITouch) -> Double {
+        func normalizedForce(_ touch: UITouch) -> Double {
             guard touch.maximumPossibleForce > 0 else { return 0.5 }
             return min(1.0, max(0.15, Double(touch.force / touch.maximumPossibleForce)))
         }
@@ -402,13 +572,18 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
             guard isEnabled else { return }
             let pt = touch.preciseLocation(in: self)
             let force = normalizedForce(touch)
+            handleStrokeBeganAt(point: pt, force: force, timestamp: Date().timeIntervalSinceReferenceDate)
+        }
+
+        func handleStrokeBeganAt(point pt: CGPoint, force: Double, timestamp: TimeInterval) {
+            guard isEnabled else { return }
             updateHoverRing(at: nil)
 
             if brushStyle.isDirectInkTool {
                 isDrawingDirect = true
                 rawSamples.removeAll(keepingCapacity: true)
                 rawSamples.reserveCapacity(128)
-                rawSamples.append(RawInkCaptureSample(screenPoint: pt, force: force, timestamp: Date().timeIntervalSinceReferenceDate))
+                rawSamples.append(RawInkCaptureSample(screenPoint: pt, force: force, timestamp: timestamp))
                 smoothPath = CGMutablePath()
                 smoothPath.move(to: pt)
                 smoothPath.addLine(to: CGPoint(x: pt.x + 0.15, y: pt.y))

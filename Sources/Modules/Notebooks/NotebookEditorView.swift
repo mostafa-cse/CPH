@@ -879,7 +879,7 @@ public struct NotebookEditorView: View {
                 .foregroundStyle(ink.pencilOnlyDraws ? palette.accentInk : palette.textSecondary)
         }
         .buttonStyle(.plain)
-        .help("Apple Pencil Only (Finger Pans)")
+        .help(ink.pencilOnlyDraws ? "Apple Pencil Only (Finger Pans) — Tap to Draw with Finger" : "Draw with Finger Enabled — Tap for Apple Pencil Only")
         #endif
     }
 
@@ -1189,7 +1189,7 @@ public struct NotebookEditorView: View {
                 .gesture(
                     DragGesture(minimumDistance: 5)
                         .onChanged { value in
-                            guard (ink.activeTool == .none || ink.pencilOnlyDraws), editingBoxID == nil else { return }
+                            guard (ink.activeTool == .none || (ink.pencilOnlyDraws && !ink.isActivelyDrawingWithPencil)), editingBoxID == nil else { return }
                             let dx = value.translation.width - lastPanDrag.width
                             let dy = value.translation.height - lastPanDrag.height
                             lastPanDrag = value.translation
@@ -2178,6 +2178,7 @@ public struct NotebookEditorView: View {
 
             #if os(iOS)
             Divider()
+            Toggle("Apple Pencil Only (Finger Pans)", isOn: $ink.pencilOnlyDraws)
             Toggle("Apple PencilKit Layer", isOn: $store.useNativePencilKitOnIPad)
             #endif
 

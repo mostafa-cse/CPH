@@ -348,5 +348,15 @@ final class InkAndNotebooksTests: XCTestCase {
         XCTAssertTrue(ink.canRedo(scope: sc))
         ink.redo(scope: sc)
         XCTAssertEqual(ink.strokes(for: sc).count, 1)
+
+        // Platform default for Apple Pencil Only + transient pencil activity tracking
+        let isolatedInk = InkController(store: nil)
+        #if os(iOS)
+        XCTAssertTrue(isolatedInk.pencilOnlyDraws)
+        #else
+        XCTAssertFalse(isolatedInk.pencilOnlyDraws)
+        #endif
+        isolatedInk.isActivelyDrawingWithPencil = true
+        XCTAssertTrue(isolatedInk.isActivelyDrawingWithPencil)
     }
 }

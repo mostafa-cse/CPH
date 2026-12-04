@@ -161,7 +161,7 @@ public struct WhiteboardToolbarView: View {
                         size: 26,
                         iconSize: 12,
                         theme: theme,
-                        help: "Pencil-only drawing (finger pans)"
+                        help: ink.pencilOnlyDraws ? "Apple Pencil Only (Finger Pans) — Tap to Draw with Finger" : "Draw with Finger Enabled — Tap for Apple Pencil Only"
                     ) {
                         ink.pencilOnlyDraws.toggle()
                     }
