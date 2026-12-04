@@ -426,6 +426,50 @@ public enum InkGeometry {
     }
 }
 
+/// Immutable brush descriptor pushed to the native AppKit/UIKit CALayer for 0-frame-delay handwriting.
+public struct LiveInkBrushStyle: Equatable, Sendable {
+    public var isDirectInkTool: Bool
+    public var isEraser: Bool
+    public var isLaser: Bool
+    public var strokeColor: CGColor
+    public var lineWidth: CGFloat
+    public var opacity: Float
+    public var hoverRadius: CGFloat
+    public var hoverRingColor: CGColor
+
+    public init(
+        isDirectInkTool: Bool,
+        isEraser: Bool,
+        isLaser: Bool,
+        strokeColor: CGColor,
+        lineWidth: CGFloat,
+        opacity: Float,
+        hoverRadius: CGFloat,
+        hoverRingColor: CGColor
+    ) {
+        self.isDirectInkTool = isDirectInkTool
+        self.isEraser = isEraser
+        self.isLaser = isLaser
+        self.strokeColor = strokeColor
+        self.lineWidth = lineWidth
+        self.opacity = opacity
+        self.hoverRadius = hoverRadius
+        self.hoverRingColor = hoverRingColor
+    }
+}
+
+public struct RawInkCaptureSample: Sendable {
+    public let screenPoint: CGPoint
+    public let force: Double
+    public let timestamp: TimeInterval
+
+    public init(screenPoint: CGPoint, force: Double, timestamp: TimeInterval) {
+        self.screenPoint = screenPoint
+        self.force = force
+        self.timestamp = timestamp
+    }
+}
+
 /// Shared observable controller managing active drawing/laser tools, per-scope strokes & tapes,
 /// undo/redo, lasso selections, and laser trails.
 @Observable
@@ -456,7 +500,7 @@ public final class InkController {
     private let storageKey = "ink_annotations_v1"
     private var pendingSaveTask: Task<Void, Never>?
 
-    private struct InkSnapshot: Codable {
+    private struct InkSnapshot: Codable, Sendable {
         var strokesByScope: [String: [InkStroke]]
         var tapesByScope: [String: [TapeStrip]]
     }
@@ -477,13 +521,15 @@ public final class InkController {
     /// Debounced background persistence so rapid drawing/erasing never blocks 120Hz ink frames.
     public func scheduleSave() {
         guard let store else { return }
-        let snapshot = InkSnapshot(strokesByScope: strokesByScope, tapesByScope: tapesByScope)
         let key = storageKey
         pendingSaveTask?.cancel()
-        pendingSaveTask = Task.detached(priority: .utility) {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            store.saveCodable(snapshot, key: key)
+        pendingSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            let snapshot = InkSnapshot(strokesByScope: self.strokesByScope, tapesByScope: self.tapesByScope)
+            Task.detached(priority: .utility) {
+                store.saveCodable(snapshot, key: key)
+            }
         }
     }
 

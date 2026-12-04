@@ -1086,98 +1086,145 @@ public struct NotebookEditorView: View {
 
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                #if os(macOS)
-                MacCanvasScrollMonitorView(
-                    onScrollPan: { delta in
-                        handlePanDelta(delta, page: page)
-                    },
-                    onScrollZoom: { delta, anchor in
-                        applyAnchoredZoom(delta: delta, anchor: anchor)
-                    }
-                )
-                #endif
-
-                // Realistic Noteful Double-Shadow Paper Sheet (GPU-scaled for silky 120Hz pan/zoom)
+                // Dedicated Paper & Cards Layer (BELOW WorldInkOverlayView so pan/pinch gestures never cancel ink strokes!)
                 ZStack(alignment: .topLeading) {
-                    PaperSheetView(page: page, cachedPDFImage: cachedPDFImage)
-                        .drawingGroup(opaque: true)
-                        .onTapGesture {
-                            if editingBoxID != nil {
-                                editingBoxID = nil
-                                store.save()
+                    Color.clear
+                        .contentShape(Rectangle())
+
+                    #if os(macOS)
+                    MacCanvasScrollMonitorView(
+                        onScrollPan: { delta in
+                            handlePanDelta(delta, page: page)
+                        },
+                        onScrollZoom: { delta, anchor in
+                            applyAnchoredZoom(delta: delta, anchor: anchor)
+                        }
+                    )
+                    #endif
+
+                    // Realistic Noteful Double-Shadow Paper Sheet (GPU-scaled for silky 120Hz pan/zoom)
+                    ZStack(alignment: .topLeading) {
+                        PaperSheetView(page: page, cachedPDFImage: cachedPDFImage)
+                            .drawingGroup(opaque: true)
+                            .onTapGesture {
+                                if editingBoxID != nil {
+                                    editingBoxID = nil
+                                    store.save()
+                                }
+                            }
+
+                        #if os(iOS)
+                        if store.useNativePencilKitOnIPad {
+                            ForEach(page.layers) { layer in
+                                if layer.isVisible {
+                                    let isActive = layer.id == page.activeLayerID && !layer.isLocked
+                                    PencilKitCanvasRepresentable(
+                                        drawingData: Binding(
+                                            get: { layer.pkDrawingData },
+                                            set: { newData in
+                                                store.updateCurrentPage { p in
+                                                    if let idx = p.layers.firstIndex(where: { $0.id == layer.id }) {
+                                                        p.layers[idx].pkDrawingData = newData
+                                                    }
+                                                }
+                                            }
+                                        ),
+                                        isInteractive: isActive,
+                                        pencilOnlyDraws: ink.pencilOnlyDraws,
+                                        showSystemToolPicker: isActive && ink.activeTool == .none,
+                                        onDrawingCommitted: { _ in },
+                                        onDoubleTapPencil: { ink.togglePencilEraser() }
+                                    )
+                                    .opacity(layer.opacity)
+                                    .allowsHitTesting(isActive)
+                                }
+                            }
+                        }
+                        #endif
+
+                        ForEach(page.textBoxes) { box in
+                            if !hiddenIDs.contains(box.layerId) {
+                                textBoxCard(
+                                    box: box,
+                                    isDarkPaper: page.paperTone.isDark,
+                                    isLocked: lockedIDs.contains(box.layerId),
+                                    zoom: viewportTransform.zoom
+                                )
                             }
                         }
 
-                    #if os(iOS)
-                    ForEach(page.layers) { layer in
-                        if layer.isVisible {
-                            let isActive = layer.id == page.activeLayerID && store.useNativePencilKitOnIPad && !layer.isLocked
-                            PencilKitCanvasRepresentable(
-                                drawingData: Binding(
-                                    get: { layer.pkDrawingData },
-                                    set: { newData in
-                                        store.updateCurrentPage { p in
-                                            if let idx = p.layers.firstIndex(where: { $0.id == layer.id }) {
-                                                p.layers[idx].pkDrawingData = newData
-                                            }
-                                        }
-                                    }
-                                ),
-                                isInteractive: isActive,
-                                pencilOnlyDraws: ink.pencilOnlyDraws,
-                                showSystemToolPicker: isActive && ink.activeTool == .none,
-                                onDrawingCommitted: { _ in },
-                                onDoubleTapPencil: { ink.togglePencilEraser() }
-                            )
-                            .opacity(layer.opacity)
-                            .allowsHitTesting(isActive)
+                        ForEach(page.snapshots) { card in
+                            if !hiddenIDs.contains(card.layerId) {
+                                snapshotCardView(
+                                    card: card,
+                                    isLocked: lockedIDs.contains(card.layerId),
+                                    zoom: viewportTransform.zoom
+                                )
+                            }
                         }
                     }
-                    #endif
-
-                    ForEach(page.textBoxes) { box in
-                        if !hiddenIDs.contains(box.layerId) {
-                            textBoxCard(
-                                box: box,
-                                isDarkPaper: page.paperTone.isDark,
-                                isLocked: lockedIDs.contains(box.layerId),
-                                zoom: viewportTransform.zoom
-                            )
-                        }
+                    .frame(width: CGFloat(page.width), height: CGFloat(page.height))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background {
+                        // Static shadow layer decoupled from dynamic text/snapshot subviews -> zero per-frame offscreen re-blur!
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(page.paperTone.backgroundColor)
+                            .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.16), radius: 16, y: 8)
                     }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(page.paperTone.isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.08), lineWidth: 0.75)
+                    )
+                    .scaleEffect(viewportTransform.zoom, anchor: .topLeading)
+                    .offset(x: viewportTransform.pan.width, y: viewportTransform.pan.height)
 
-                    ForEach(page.snapshots) { card in
-                        if !hiddenIDs.contains(card.layerId) {
-                            snapshotCardView(
-                                card: card,
-                                isLocked: lockedIDs.contains(card.layerId),
-                                zoom: viewportTransform.zoom
-                            )
-                        }
+                    // Top Pull-to-Previous-Page Card & Bottom Pull-to-Next/Add-Page Continuation Card
+                    if let nb = store.currentNotebook {
+                        scrollTopContinuationCard(notebook: nb, page: page)
+                        scrollBottomContinuationCard(notebook: nb, page: page)
                     }
                 }
-                .frame(width: CGFloat(page.width), height: CGFloat(page.height))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .background {
-                    // Static shadow layer decoupled from dynamic text/snapshot subviews -> zero per-frame offscreen re-blur!
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(page.paperTone.backgroundColor)
-                        .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.16), radius: 16, y: 8)
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(page.paperTone.isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.08), lineWidth: 0.75)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 5)
+                        .onChanged { value in
+                            guard (ink.activeTool == .none || ink.pencilOnlyDraws), editingBoxID == nil else { return }
+                            let dx = value.translation.width - lastPanDrag.width
+                            let dy = value.translation.height - lastPanDrag.height
+                            lastPanDrag = value.translation
+                            handlePanDelta(CGSize(width: dx, height: dy), page: page)
+                        }
+                        .onEnded { _ in
+                            lastPanDrag = .zero
+                            if topPullAccumulator > 0 && topPullAccumulator < 90 {
+                                withAnimation(.snappy(duration: 0.2)) { topPullAccumulator = 0 }
+                            }
+                            if bottomPullAccumulator > 0 && bottomPullAccumulator < 90 {
+                                withAnimation(.snappy(duration: 0.2)) { bottomPullAccumulator = 0 }
+                            }
+                        }
                 )
-                .scaleEffect(viewportTransform.zoom, anchor: .topLeading)
-                .offset(x: viewportTransform.pan.width, y: viewportTransform.pan.height)
+                #if os(iOS)
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { val in
+                            guard !isZoomLocked else { return }
+                            if basePinchZoom == nil { basePinchZoom = viewportTransform.zoom }
+                            let target = min(4.0, max(0.3, (basePinchZoom ?? 1.0) * val.magnification))
+                            let anchor = CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
+                            let worldBefore = viewportTransform.screenToWorld(anchor)
+                            viewportTransform.zoom = target
+                            viewportTransform.pan = CGSize(
+                                width: (geo.size.width - CGFloat(page.width) * target) * 0.5,
+                                height: anchor.y - worldBefore.y * target
+                            )
+                        }
+                        .onEnded { _ in basePinchZoom = nil }
+                )
+                #endif
 
-                // Top Pull-to-Previous-Page Card & Bottom Pull-to-Next/Add-Page Continuation Card
-                if let nb = store.currentNotebook {
-                    scrollTopContinuationCard(notebook: nb, page: page)
-                    scrollBottomContinuationCard(notebook: nb, page: page)
-                }
-
-                // World-Space Vector Ink, Pencil, Highlighter, Tape & 120Hz Laser Overlay
+                // World-Space Vector Ink, Pencil, Highlighter, Tape & 120Hz Laser Overlay (SIBLING ABOVE pan/zoom layer!)
                 WorldInkOverlayView(
                     ink: ink,
                     scope: page.scopeKey,
@@ -1195,48 +1242,11 @@ public struct NotebookEditorView: View {
                         applyAnchoredZoom(delta: delta, anchor: anchor)
                     }
                 )
+                .allowsHitTesting(ink.activeTool != .none)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
-            .contentShape(Rectangle())
             .coordinateSpace(name: "notebookStage")
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 5)
-                    .onChanged { value in
-                        guard ink.activeTool == .none, editingBoxID == nil else { return }
-                        let dx = value.translation.width - lastPanDrag.width
-                        let dy = value.translation.height - lastPanDrag.height
-                        lastPanDrag = value.translation
-                        handlePanDelta(CGSize(width: dx, height: dy), page: page)
-                    }
-                    .onEnded { _ in
-                        lastPanDrag = .zero
-                        if topPullAccumulator > 0 && topPullAccumulator < 90 {
-                            withAnimation(.snappy(duration: 0.2)) { topPullAccumulator = 0 }
-                        }
-                        if bottomPullAccumulator > 0 && bottomPullAccumulator < 90 {
-                            withAnimation(.snappy(duration: 0.2)) { bottomPullAccumulator = 0 }
-                        }
-                    }
-            )
-            #if os(iOS)
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { val in
-                        guard !isZoomLocked else { return }
-                        if basePinchZoom == nil { basePinchZoom = viewportTransform.zoom }
-                        let target = min(4.0, max(0.3, (basePinchZoom ?? 1.0) * val.magnification))
-                        let anchor = CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
-                        let worldBefore = viewportTransform.screenToWorld(anchor)
-                        viewportTransform.zoom = target
-                        viewportTransform.pan = CGSize(
-                            width: (geo.size.width - CGFloat(page.width) * target) * 0.5,
-                            height: anchor.y - worldBefore.y * target
-                        )
-                    }
-                    .onEnded { _ in basePinchZoom = nil }
-            )
-            #endif
             .onAppear {
                 stageSize = geo.size
                 if !hasFittedInitialPage {

@@ -303,10 +303,6 @@ public struct WorldInkOverlayView: View {
     @State private var eraseStrokeModified: Bool = false
     @State private var eraseHistoryPushed: Bool = false
 
-    #if os(iOS)
-    @State private var hoverLocation: CGPoint?
-    #endif
-
     public init(
         ink: InkController,
         scope: String,
@@ -366,15 +362,6 @@ public struct WorldInkOverlayView: View {
                 .allowsHitTesting(false)
             }
 
-            #if os(iOS)
-            if hoverLocation != nil && ink.activeTool != .none {
-                Canvas { context, _ in
-                    drawHoverCursor(in: &context)
-                }
-                .allowsHitTesting(false)
-            }
-            #endif
-
             // 2. Active-Recall Tape Strips (tappable even when ink tool is .none)
             ForEach(ink.tapes(for: scope)) { tape in
                 if !(tape.layerId.map { hiddenLayerIDs.contains($0) } ?? false) {
@@ -400,8 +387,7 @@ public struct WorldInkOverlayView: View {
         }
     }
 
-    #if os(macOS)
-    private var macBrushStyle: MacLiveBrushStyle {
+    private var liveBrushStyle: LiveInkBrushStyle {
         let tool = ink.activeTool
         let isDirect = tool.isDrawingInstrument && isActiveLayerEditable
         let baseW = ink.inkSize.width(for: tool) * max(0.2, transform.zoom)
@@ -429,7 +415,7 @@ public struct WorldInkOverlayView: View {
             default: return ink.inkColor.color(for: theme).opacity(0.75).cgColorValue
             }
         }()
-        return MacLiveBrushStyle(
+        return LiveInkBrushStyle(
             isDirectInkTool: isDirect,
             isEraser: tool == .eraser,
             isLaser: tool == .laser,
@@ -440,26 +426,16 @@ public struct WorldInkOverlayView: View {
             hoverRingColor: hoverColor
         )
     }
-    #endif
 
     @ViewBuilder
     private var captureLayer: some View {
         let active = ink.activeTool != .none
         #if os(iOS)
-        let tool = ink.activeTool
-        let isDirect = tool.isDrawingInstrument && isActiveLayerEditable
-        let baseW = ink.inkSize.width(for: tool) * max(0.2, transform.zoom)
-        let layerOp = Float(activeLayerID.flatMap { layerOpacities[$0] } ?? 1.0)
-        let opacity: Float = tool == .highlighter ? (0.34 * layerOp) : (tool == .pencil ? 0.78 * layerOp : layerOp)
         IPadInkInputCaptureView(
             isEnabled: active,
             pencilOnlyDraws: ink.pencilOnlyDraws && ink.activeTool != .laser,
-            isDirectInkTool: isDirect,
-            liveStrokeColor: ink.inkColor.color(for: theme).cgColorValue,
-            liveStrokeWidth: max(1.0, baseW),
-            liveStrokeOpacity: opacity,
+            brushStyle: liveBrushStyle,
             onDirectStrokeCommitted: { samples in commitDirectStroke(samples) },
-            onHoverChanged: { hoverLocation = $0 },
             onPointerBegan: { pt, force in handlePointerBegan(screenPoint: pt, force: force) },
             onPointerMoved: { pt, force in handlePointerMoved(screenPoint: pt, force: force) },
             onPointerEnded: { handlePointerEnded() },
@@ -468,7 +444,7 @@ public struct WorldInkOverlayView: View {
         #elseif os(macOS)
         MacInkInputCaptureView(
             isEnabled: active,
-            brushStyle: macBrushStyle,
+            brushStyle: liveBrushStyle,
             onDirectStrokeCommitted: { samples in commitDirectStroke(samples) },
             onPointerBegan: { pt, force in handlePointerBegan(screenPoint: pt, force: force) },
             onPointerMoved: { pt, force in handlePointerMoved(screenPoint: pt, force: force) },
@@ -481,8 +457,7 @@ public struct WorldInkOverlayView: View {
 
     // MARK: - Direct Zero-Lag Stroke Commit
 
-    #if os(macOS)
-    private func commitDirectStroke(_ rawSamples: [RawCaptureSample]) {
+    private func commitDirectStroke(_ rawSamples: [RawInkCaptureSample]) {
         guard !rawSamples.isEmpty, isActiveLayerEditable else { return }
         var worldSamples = [InkSamplePoint]()
         worldSamples.reserveCapacity(rawSamples.count)
@@ -492,18 +467,6 @@ public struct WorldInkOverlayView: View {
         }
         finalizeAndAddStroke(worldSamples)
     }
-    #elseif os(iOS)
-    private func commitDirectStroke(_ rawSamples: [(CGPoint, Double, TimeInterval)]) {
-        guard !rawSamples.isEmpty, isActiveLayerEditable else { return }
-        var worldSamples = [InkSamplePoint]()
-        worldSamples.reserveCapacity(rawSamples.count)
-        for s in rawSamples {
-            let w = transform.screenToWorld(s.0)
-            worldSamples.append(InkSamplePoint(x: Double(w.x), y: Double(w.y), force: s.1, timestamp: s.2))
-        }
-        finalizeAndAddStroke(worldSamples)
-    }
-    #endif
 
     private func finalizeAndAddStroke(_ worldSamples: [InkSamplePoint]) {
         guard !worldSamples.isEmpty else { return }
@@ -776,25 +739,6 @@ public struct WorldInkOverlayView: View {
         context.fill(p, with: .color(col.opacity(0.55)))
         context.stroke(p, with: .color(col), style: StrokeStyle(lineWidth: 1.8, dash: [5, 3]))
     }
-
-    #if os(iOS)
-    private func drawHoverCursor(in context: inout GraphicsContext) {
-        guard let pt = hoverLocation else { return }
-        if ink.activeTool == .eraser {
-            let r: CGFloat = 14
-            let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
-            context.stroke(Path(ellipseIn: rect), with: .color(Color(hex: "#F43F5E").opacity(0.85)), lineWidth: 1.5)
-        } else if ink.activeTool == .laser {
-            let r: CGFloat = 5
-            let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
-            context.fill(Path(ellipseIn: rect), with: .color(ink.laserColor.swatchColor))
-        } else {
-            let r = max(2.5, ink.inkSize.width(for: ink.activeTool) * transform.zoom * 0.5)
-            let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
-            context.stroke(Path(ellipseIn: rect), with: .color(ink.inkColor.color(for: theme).opacity(0.7)), lineWidth: 1.2)
-        }
-    }
-    #endif
 
     private func drawLasers(in context: inout GraphicsContext, now: TimeInterval) {
         let trails = ink.laserTrailsByScope[scope] ?? []

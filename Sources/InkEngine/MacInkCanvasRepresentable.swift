@@ -3,49 +3,8 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// Immutable brush descriptor pushed to the native AppKit CALayer for 0-frame-delay handwriting.
-public struct MacLiveBrushStyle: Equatable {
-    public var isDirectInkTool: Bool
-    public var isEraser: Bool
-    public var isLaser: Bool
-    public var strokeColor: CGColor
-    public var lineWidth: CGFloat
-    public var opacity: Float
-    public var hoverRadius: CGFloat
-    public var hoverRingColor: CGColor
-
-    public init(
-        isDirectInkTool: Bool,
-        isEraser: Bool,
-        isLaser: Bool,
-        strokeColor: CGColor,
-        lineWidth: CGFloat,
-        opacity: Float,
-        hoverRadius: CGFloat,
-        hoverRingColor: CGColor
-    ) {
-        self.isDirectInkTool = isDirectInkTool
-        self.isEraser = isEraser
-        self.isLaser = isLaser
-        self.strokeColor = strokeColor
-        self.lineWidth = lineWidth
-        self.opacity = opacity
-        self.hoverRadius = hoverRadius
-        self.hoverRingColor = hoverRingColor
-    }
-}
-
-public struct RawCaptureSample {
-    public let screenPoint: CGPoint
-    public let force: Double
-    public let timestamp: TimeInterval
-
-    public init(screenPoint: CGPoint, force: Double, timestamp: TimeInterval) {
-        self.screenPoint = screenPoint
-        self.force = force
-        self.timestamp = timestamp
-    }
-}
+public typealias MacLiveBrushStyle = LiveInkBrushStyle
+public typealias RawCaptureSample = RawInkCaptureSample
 
 /// Zero-latency macOS AppKit ink capture surface with direct hardware-composited CAShapeLayer
 /// live stroke rendering and native hover cursor ring (zero SwiftUI view re-evaluations while writing!).
