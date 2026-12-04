@@ -1,185 +1,140 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Noteful-inspired left organizer sidebar: Search, Favorites, Folders, Nested Tags, and PDF Import.
+/// VS Code-style Hierarchical Explorer for Notebooks:
+/// - Main root workspace folder header with quick `New File`, `New Folder`, `Import PDF`, and `Collapse All` icons
+/// - Unlimited nested subfolders under folders with vertical indent guide lines
+/// - Inline VS Code creation input that creates new files or subfolders strictly inside the selected folder
 public struct NotebookLibraryView: View {
     @Bindable public var store: NotebookStore
     @Bindable public var workspace: AppWorkspaceState
+    public var ink: InkController?
+    public var onSelectNotebook: (() -> Void)?
 
-    @State private var isCreatingNotebook = false
-    @State private var newNotebookTitle = ""
-    @State private var newNotebookTemplate: PaperTemplate = .dotted
-    @State private var isCreatingFolder = false
-    @State private var newFolderName = ""
-    @State private var newTagText = ""
+    private enum InlineCreationKind {
+        case file
+        case folder
+    }
+
+    private struct FlattenedTreeItem: Identifiable {
+        enum Kind {
+            case folder(NotebookFolder)
+            case file(NotebookDocument)
+            case inlineInput(InlineCreationKind, parentID: UUID?)
+        }
+
+        let id: String
+        let depth: Int
+        let kind: Kind
+    }
+
+    @State private var isRootExpanded: Bool = true
+    @State private var expandedFolderIDs: Set<UUID> = []
+    @State private var hoveredRowID: String?
+
+    // Inline VS Code creation state
+    @State private var inlineCreationKind: InlineCreationKind?
+    @State private var inlineCreationParentID: UUID?
+    @State private var inlineDraftName: String = ""
+    @FocusState private var isInlineFieldFocused: Bool
+
+    // Rename states
+    @State private var isRenamingRoot: Bool = false
+    @State private var renameRootDraft: String = ""
+    @State private var renamingFolderID: UUID?
+    @State private var renameFolderText: String = ""
+    @State private var renamingNotebookID: UUID?
+    @State private var renameNotebookText: String = ""
+
     @State private var isPDFImporterPresented = false
 
-    public init(store: NotebookStore, workspace: AppWorkspaceState) {
+    public init(
+        store: NotebookStore,
+        workspace: AppWorkspaceState,
+        ink: InkController? = nil,
+        onSelectNotebook: (() -> Void)? = nil
+    ) {
         self.store = store
         self.workspace = workspace
+        self.ink = ink
+        self.onSelectNotebook = onSelectNotebook
     }
 
     private var palette: CPHPalette { workspace.palette }
 
+    private var selectedTargetFolderName: String {
+        if let fid = store.selectedFolderID,
+           let folder = store.folders.first(where: { $0.id == fid }) {
+            return folder.name
+        }
+        return store.rootFolderName
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
-            // Search & Quick Create Header
-            VStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(palette.textMuted)
-                    TextField("Search notes & #tags…", text: $store.searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                    if !store.searchQuery.isEmpty {
-                        Button {
-                            store.searchQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(palette.textMuted)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 8))
+            // 1. Exact VS Code Explorer Workspace Root Header (`⌄ folderName` + New File / New Folder / PDF / Collapse)
+            vsCodeRootHeader
 
-                HStack(spacing: 6) {
-                    Button {
-                        newNotebookTitle = "Contest Note \(store.notebooks.count + 1)"
-                        isCreatingNotebook = true
-                    } label: {
-                        Label("New Note", systemImage: "square.and.pencil")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+            Divider().overlay(palette.border.opacity(0.6))
 
+            // 2. Compact Explorer Filter Bar
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.textMuted)
+                TextField("Filter files & folders…", text: $store.searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textPrimary)
+                if !store.searchQuery.isEmpty {
                     Button {
-                        isPDFImporterPresented = true
+                        store.searchQuery = ""
                     } label: {
-                        Label("PDF", systemImage: "doc.badge.plus")
-                            .font(.caption.weight(.semibold))
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.textMuted)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Button {
-                        newFolderName = ""
-                        isCreatingFolder = true
-                    } label: {
-                        Image(systemName: "folder.badge.plus")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("New Folder")
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(palette.surfaceElevated.opacity(0.65), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(palette.border.opacity(0.55), lineWidth: 0.8))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
 
-            Divider().overlay(palette.border)
-
-            // Library Tree + Filtered Notebooks
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // Quick Filters
-                    VStack(alignment: .leading, spacing: 3) {
-                        filterRow(title: "All Notebooks", icon: "books.vertical", count: store.notebooks.count, filter: .all)
-                        filterRow(
-                            title: "Favorites",
-                            icon: "star.fill",
-                            count: store.notebooks.filter(\.isFavorite).count,
-                            filter: .favorites
-                        )
-                    }
-
-                    // Folders
-                    if !store.folders.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("FOLDERS")
-                                .font(CPHFont.mono(10, weight: .bold))
-                                .foregroundStyle(palette.textMuted)
-                                .padding(.horizontal, 6)
-                            ForEach(store.folders) { folder in
-                                let count = store.notebooks.filter { $0.folderID == folder.id }.count
-                                filterRow(title: folder.name, icon: "folder.fill", count: count, filter: .folder(folder.id))
+            // 3. Recursive VS Code Explorer Tree
+            if isRootExpanded {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        let rows = buildFlattenedTree()
+                        if rows.isEmpty {
+                            emptyExplorerState
+                        } else {
+                            ForEach(rows) { row in
+                                treeRowView(row)
                             }
                         }
-                    }
 
-                    // Nested Tags
-                    if !store.allTags.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("TAGS")
-                                .font(CPHFont.mono(10, weight: .bold))
-                                .foregroundStyle(palette.textMuted)
-                                .padding(.horizontal, 6)
-                            ForEach(store.allTags, id: \.self) { tag in
-                                let depth = tag.filter { $0 == "/" }.count
-                                let count = store.notebooks.filter { doc in
-                                    doc.tags.contains(where: { $0 == tag || $0.hasPrefix(tag + "/") })
-                                }.count
-                                Button {
-                                    store.activeFilter = .tag(tag)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "number")
-                                            .font(.caption2)
-                                            .foregroundStyle(palette.accent)
-                                        Text(tag.dropFirst())
-                                            .font(.caption)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Text("\(count)")
-                                            .font(CPHFont.mono(10))
-                                            .foregroundStyle(palette.textMuted)
-                                    }
-                                    .padding(.leading, CGFloat(8 + depth * 12))
-                                    .padding(.trailing, 8)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .fill(store.activeFilter == .tag(tag) ? palette.accent.opacity(0.18) : Color.clear)
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                        // Clicking empty area beneath tree selects root folder (exact VS Code behavior)
+                        Color.clear
+                            .frame(minHeight: 160)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                store.selectedFolderID = nil
                             }
-                        }
                     }
-
-                    Divider().overlay(palette.border)
-
-                    // Matching Notebooks
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("NOTEBOOKS (\(store.filteredNotebooks.count))")
-                            .font(CPHFont.mono(10, weight: .bold))
-                            .foregroundStyle(palette.textMuted)
-                            .padding(.horizontal, 6)
-
-                        ForEach(store.filteredNotebooks) { nb in
-                            notebookCard(nb)
-                        }
-                    }
-
-                    // Selected Notebook Tag Editor
-                    if let current = store.currentNotebook {
-                        Divider().overlay(palette.border)
-                        tagEditorSection(for: current)
-                    }
+                    .padding(.vertical, 4)
                 }
-                .padding(10)
+            } else {
+                Spacer()
             }
         }
         .background(palette.sidebarBackground)
-        .sheet(isPresented: $isCreatingNotebook) {
-            newNotebookSheet
-        }
-        .alert("New Folder", isPresented: $isCreatingFolder) {
-            TextField("Folder name", text: $newFolderName)
-            Button("Create") { store.createFolder(name: newFolderName) }
-            Button("Cancel", role: .cancel) {}
+        .onAppear {
+            // Expand ancestor path of currently open notebook on first load
+            expandAncestors(of: store.currentNotebook?.folderID)
         }
         .fileImporter(
             isPresented: $isPDFImporterPresented,
@@ -188,170 +143,603 @@ public struct NotebookLibraryView: View {
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
                 if store.importPDF(from: url) {
-                    workspace.showToast("Imported PDF into new Notebook", kind: .success)
+                    expandAncestors(of: store.selectedFolderID)
+                    workspace.showToast("Imported PDF into \(selectedTargetFolderName)", kind: .success)
+                    onSelectNotebook?()
                 } else {
-                    workspace.showToast("Could not open PDF", kind: .error)
+                    workspace.showToast("Could not read PDF file", kind: .error)
                 }
             }
         }
-    }
-
-    private func filterRow(title: String, icon: String, count: Int, filter: NotebookFilter) -> some View {
-        let active = store.activeFilter == filter
-        return Button {
-            store.activeFilter = filter
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.caption)
-                    .foregroundStyle(active ? palette.accent : palette.textSecondary)
-                Text(title)
-                    .font(.subheadline.weight(active ? .semibold : .regular))
-                Spacer()
-                Text("\(count)")
-                    .font(CPHFont.mono(11))
-                    .foregroundStyle(palette.textMuted)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(active ? palette.accent.opacity(0.18) : Color.clear)
-            )
+        .alert("Rename Root Folder", isPresented: $isRenamingRoot) {
+            TextField("Folder name", text: $renameRootDraft)
+            Button("Save") { store.renameRootFolder(renameRootDraft) }
+            Button("Cancel", role: .cancel) {}
         }
-        .buttonStyle(.plain)
+        .alert("Rename Folder", isPresented: Binding(
+            get: { renamingFolderID != nil },
+            set: { if !$0 { renamingFolderID = nil } }
+        )) {
+            TextField("Folder name", text: $renameFolderText)
+            Button("Save") {
+                if let fid = renamingFolderID {
+                    store.renameFolder(id: fid, name: renameFolderText)
+                }
+                renamingFolderID = nil
+            }
+            Button("Cancel", role: .cancel) { renamingFolderID = nil }
+        }
+        .alert("Rename File", isPresented: Binding(
+            get: { renamingNotebookID != nil },
+            set: { if !$0 { renamingNotebookID = nil } }
+        )) {
+            TextField("File name", text: $renameNotebookText)
+            Button("Save") {
+                if let nid = renamingNotebookID {
+                    store.renameNotebook(id: nid, title: renameNotebookText)
+                }
+                renamingNotebookID = nil
+            }
+            Button("Cancel", role: .cancel) { renamingNotebookID = nil }
+        }
     }
 
-    private func notebookCard(_ nb: NotebookDocument) -> some View {
-        let selected = store.selectedNotebookID == nb.id
-        return Button {
-            store.selectedNotebookID = nb.id
-            store.selectedPageIndex = 0
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color(hex: nb.coverColorHex))
-                        .frame(width: 5, height: 18)
-                    Text(nb.title)
-                        .font(.subheadline.weight(.semibold))
+    // MARK: - VS Code Root Workspace Header (`⌄ temp`  [New File] [New Folder] [PDF] [Collapse])
+
+    private var vsCodeRootHeader: some View {
+        let isRootSelected = store.selectedFolderID == nil
+        return HStack(spacing: 4) {
+            Button {
+                withAnimation(.snappy(duration: 0.16)) {
+                    isRootExpanded.toggle()
+                }
+                store.selectedFolderID = nil
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: isRootExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 14)
+
+                    Text(store.rootFolderName)
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
-                    Spacer()
-                    Button {
-                        store.toggleFavorite(id: nb.id)
-                    } label: {
-                        Image(systemName: nb.isFavorite ? "star.fill" : "star")
-                            .font(.caption2)
-                            .foregroundStyle(nb.isFavorite ? Color(hex: "#FBBF24") : palette.textMuted)
-                    }
-                    .buttonStyle(.plain)
                 }
-                HStack(spacing: 6) {
-                    Text("\(nb.pages.count) pg")
-                        .font(CPHFont.mono(10))
-                        .foregroundStyle(palette.textMuted)
-                    ForEach(nb.tags.prefix(2), id: \.self) { t in
-                        Text(t)
-                            .font(CPHFont.mono(10))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(palette.surfaceElevated, in: Capsule())
-                            .foregroundStyle(palette.textSecondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                renameRootDraft = store.rootFolderName
+                isRenamingRoot = true
+            })
+            .contextMenu {
+                Button {
+                    beginInlineCreation(.file, in: nil)
+                } label: { Label("New File in \(store.rootFolderName)", systemImage: "doc.badge.plus") }
+                Button {
+                    beginInlineCreation(.folder, in: nil)
+                } label: { Label("New Folder in \(store.rootFolderName)", systemImage: "folder.badge.plus") }
+                Divider()
+                Button {
+                    renameRootDraft = store.rootFolderName
+                    isRenamingRoot = true
+                } label: { Label("Rename Root Folder", systemImage: "pencil") }
+            }
+
+            Spacer(minLength: 4)
+
+            // VS Code Explorer Right Action Icons
+            HStack(spacing: 2) {
+                explorerHeaderIcon(
+                    icon: "doc.badge.plus",
+                    help: "New File in \(selectedTargetFolderName)"
+                ) {
+                    beginInlineCreation(.file, in: store.selectedFolderID)
+                }
+
+                explorerHeaderIcon(
+                    icon: "folder.badge.plus",
+                    help: "New Folder in \(selectedTargetFolderName)"
+                ) {
+                    beginInlineCreation(.folder, in: store.selectedFolderID)
+                }
+
+                explorerHeaderIcon(
+                    icon: "arrow.down.doc",
+                    help: "Import PDF into \(selectedTargetFolderName)"
+                ) {
+                    isPDFImporterPresented = true
+                }
+
+                explorerHeaderIcon(
+                    icon: "rectangle.compress.vertical",
+                    help: "Collapse Folders in Explorer"
+                ) {
+                    withAnimation(.snappy(duration: 0.16)) {
+                        expandedFolderIDs.removeAll()
                     }
                 }
             }
-            .padding(9)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? palette.accent.opacity(0.16) : palette.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(selected ? palette.accent : palette.border, lineWidth: 1)
-            )
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .background(isRootSelected ? palette.accent.opacity(0.06) : Color.clear)
+        .overlay(alignment: .leading) {
+            if isRootSelected {
+                Rectangle().fill(palette.accent).frame(width: 2)
+            }
+        }
+    }
+
+    private func explorerHeaderIcon(icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.textSecondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            Button(nb.isFavorite ? "Unfavorite" : "Favorite") {
-                store.toggleFavorite(id: nb.id)
+        .help(help)
+    }
+
+    // MARK: - Recursive Tree Flattening (Supports Unlimited Nesting + Live Search)
+
+    private func buildFlattenedTree() -> [FlattenedTreeItem] {
+        let query = store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var items: [FlattenedTreeItem] = []
+
+        if !query.isEmpty {
+            // Search mode: show matching folders & files with ancestor paths visible
+            func appendMatching(parentID: UUID?, depth: Int) {
+                for folder in store.childFolders(of: parentID) {
+                    let subMatches = subtreeMatches(folderID: folder.id, query: query)
+                    if folder.name.lowercased().contains(query) || subMatches {
+                        items.append(FlattenedTreeItem(id: "f:\(folder.id.uuidString)", depth: depth, kind: .folder(folder)))
+                        appendMatching(parentID: folder.id, depth: depth + 1)
+                    }
+                }
+                for nb in store.notebooks(in: parentID) where matchesQuery(nb, query: query) {
+                    items.append(FlattenedTreeItem(id: "n:\(nb.id.uuidString)", depth: depth, kind: .file(nb)))
+                }
             }
-            Button("Delete Notebook", role: .destructive) {
-                store.deleteNotebook(id: nb.id)
+            appendMatching(parentID: nil, depth: 0)
+            return items
+        }
+
+        // Standard VS Code tree order: subfolders first (A-Z), inline creation row, then files (A-Z)
+        func appendChildren(of parentID: UUID?, depth: Int) {
+            if let kind = inlineCreationKind, inlineCreationParentID == parentID, kind == .folder {
+                items.append(FlattenedTreeItem(id: "inline:folder:\(parentID?.uuidString ?? "root")", depth: depth, kind: .inlineInput(.folder, parentID: parentID)))
+            }
+
+            for folder in store.childFolders(of: parentID) {
+                items.append(FlattenedTreeItem(id: "f:\(folder.id.uuidString)", depth: depth, kind: .folder(folder)))
+                if expandedFolderIDs.contains(folder.id) {
+                    appendChildren(of: folder.id, depth: depth + 1)
+                }
+            }
+
+            if let kind = inlineCreationKind, inlineCreationParentID == parentID, kind == .file {
+                items.append(FlattenedTreeItem(id: "inline:file:\(parentID?.uuidString ?? "root")", depth: depth, kind: .inlineInput(.file, parentID: parentID)))
+            }
+
+            for nb in store.notebooks(in: parentID) {
+                items.append(FlattenedTreeItem(id: "n:\(nb.id.uuidString)", depth: depth, kind: .file(nb)))
+            }
+        }
+
+        appendChildren(of: nil, depth: 0)
+        return items
+    }
+
+    private func matchesQuery(_ doc: NotebookDocument, query: String) -> Bool {
+        if doc.title.lowercased().contains(query) { return true }
+        if doc.tags.contains(where: { $0.lowercased().contains(query) }) { return true }
+        return doc.pages.contains { $0.title.lowercased().contains(query) }
+    }
+
+    private func subtreeMatches(folderID: UUID, query: String) -> Bool {
+        if store.notebooks(in: folderID).contains(where: { matchesQuery($0, query: query) }) {
+            return true
+        }
+        for child in store.childFolders(of: folderID) {
+            if child.name.lowercased().contains(query) || subtreeMatches(folderID: child.id, query: query) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Tree Row Views (VS Code Styling + Indent Guides)
+
+    @ViewBuilder
+    private func treeRowView(_ row: FlattenedTreeItem) -> some View {
+        switch row.kind {
+        case .folder(let folder):
+            folderRowView(folder, depth: row.depth, rowID: row.id)
+        case .file(let nb):
+            fileRowView(nb, depth: row.depth, rowID: row.id)
+        case .inlineInput(let kind, let parentID):
+            inlineCreationRow(kind: kind, parentID: parentID, depth: row.depth)
+        }
+    }
+
+    private func indentGuides(depth: Int) -> some View {
+        HStack(spacing: 0) {
+            ForEach(0..<depth, id: \.self) { _ in
+                ZStack(alignment: .leading) {
+                    Color.clear.frame(width: 14)
+                    Rectangle()
+                        .fill(palette.border.opacity(0.45))
+                        .frame(width: 1)
+                        .padding(.leading, 6)
+                }
             }
         }
     }
 
-    private func tagEditorSection(for nb: NotebookDocument) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("ACTIVE NOTEBOOK TAGS")
-                .font(CPHFont.mono(10, weight: .bold))
-                .foregroundStyle(palette.textMuted)
+    private func folderRowView(_ folder: NotebookFolder, depth: Int, rowID: String) -> some View {
+        let isExpanded = expandedFolderIDs.contains(folder.id) || !store.searchQuery.isEmpty
+        let isSelected = store.selectedFolderID == folder.id
+        let isHovered = hoveredRowID == rowID
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(nb.tags, id: \.self) { tag in
-                        HStack(spacing: 4) {
-                            Text(tag)
-                                .font(CPHFont.mono(11))
-                            Button {
-                                store.removeTag(tag, fromNotebook: nb.id)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 9, weight: .bold))
-                            }
-                            .buttonStyle(.plain)
+        return HStack(spacing: 0) {
+            indentGuides(depth: depth)
+
+            HStack(spacing: 5) {
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(palette.textMuted)
+                    .frame(width: 12)
+
+                Image(systemName: isExpanded ? "folder.fill" : "folder")
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? palette.accent : palette.textSecondary)
+                    .frame(width: 15)
+
+                Text(folder.name)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if isHovered || isSelected {
+                    HStack(spacing: 2) {
+                        Button {
+                            beginInlineCreation(.file, in: folder.id)
+                        } label: {
+                            Image(systemName: "doc.badge.plus")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: 20, height: 20)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(palette.surfaceElevated, in: Capsule())
+                        .buttonStyle(.plain)
+                        .help("New File in \(folder.name)")
+
+                        Button {
+                            beginInlineCreation(.folder, in: folder.id)
+                        } label: {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.plain)
+                        .help("New Subfolder in \(folder.name)")
+                    }
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+        }
+        .padding(.horizontal, 4)
+        .background(
+            isSelected
+                ? palette.accent.opacity(0.14)
+                : (isHovered ? palette.surfaceElevated.opacity(0.55) : Color.clear)
+        )
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Rectangle().fill(palette.accent).frame(width: 2)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            store.selectedFolderID = folder.id
+            withAnimation(.snappy(duration: 0.14)) {
+                if expandedFolderIDs.contains(folder.id) {
+                    expandedFolderIDs.remove(folder.id)
+                } else {
+                    expandedFolderIDs.insert(folder.id)
+                }
+            }
+        }
+        .onHover { hovering in
+            hoveredRowID = hovering ? rowID : (hoveredRowID == rowID ? nil : hoveredRowID)
+        }
+        .contextMenu {
+            Button {
+                beginInlineCreation(.file, in: folder.id)
+            } label: { Label("New File", systemImage: "doc.badge.plus") }
+
+            Button {
+                beginInlineCreation(.folder, in: folder.id)
+            } label: { Label("New Folder", systemImage: "folder.badge.plus") }
+
+            Divider()
+
+            Button {
+                renamingFolderID = folder.id
+                renameFolderText = folder.name
+            } label: { Label("Rename", systemImage: "pencil") }
+
+            Button(role: .destructive) {
+                store.deleteFolder(id: folder.id)
+            } label: { Label("Delete Folder", systemImage: "trash") }
+        }
+    }
+
+    private func fileRowView(_ nb: NotebookDocument, depth: Int, rowID: String) -> some View {
+        let isActiveFile = store.selectedNotebookID == nb.id
+        let isHovered = hoveredRowID == rowID
+
+        return HStack(spacing: 0) {
+            indentGuides(depth: depth)
+
+            HStack(spacing: 6) {
+                Color.clear.frame(width: 12) // Aligns file icon right under folder icons (VS Code alignment)
+
+                Image(systemName: nb.pages.first?.pdfAssetKey != nil ? "doc.richtext" : "doc.text")
+                    .font(.system(size: 12))
+                    .foregroundStyle(isActiveFile ? palette.accent : palette.textMuted)
+                    .frame(width: 15)
+
+                Text(nb.title)
+                    .font(.system(size: 12.5, weight: isActiveFile ? .semibold : .regular))
+                    .foregroundStyle(isActiveFile ? palette.textPrimary : palette.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if nb.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(palette.accent)
+                }
+
+                Text("\(nb.pages.count)p")
+                    .font(CPHFont.mono(9.5))
+                    .foregroundStyle(palette.textMuted)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+        }
+        .padding(.horizontal, 4)
+        .background(
+            isActiveFile
+                ? palette.accent.opacity(0.16)
+                : (isHovered ? palette.surfaceElevated.opacity(0.55) : Color.clear)
+        )
+        .overlay(alignment: .leading) {
+            if isActiveFile {
+                Rectangle().fill(palette.accent).frame(width: 2)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            store.selectedNotebookID = nb.id
+            store.selectedFolderID = nb.folderID
+            store.selectedPageIndex = 0
+            onSelectNotebook?()
+        }
+        .onHover { hovering in
+            hoveredRowID = hovering ? rowID : (hoveredRowID == rowID ? nil : hoveredRowID)
+        }
+        .contextMenu {
+            Button {
+                renamingNotebookID = nb.id
+                renameNotebookText = nb.title
+            } label: { Label("Rename", systemImage: "pencil") }
+
+            Button {
+                store.toggleFavorite(id: nb.id)
+            } label: { Label(nb.isFavorite ? "Remove Favorite" : "Favorite", systemImage: nb.isFavorite ? "star.slash" : "star") }
+
+            Menu("Move to Folder") {
+                Button("\(store.rootFolderName) (Root)") {
+                    store.moveNotebook(id: nb.id, toFolder: nil)
+                }
+                if !store.folders.isEmpty {
+                    Divider()
+                    ForEach(store.folders) { folder in
+                        Button(folderBreadcrumbPath(folder)) {
+                            store.moveNotebook(id: nb.id, toFolder: folder.id)
+                            expandAncestors(of: folder.id)
+                        }
                     }
                 }
             }
 
-            HStack(spacing: 6) {
-                TextField("#cp/dp or #icpc/geo", text: $newTagText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.caption)
-                Button("Add") {
-                    store.addTag(newTagText, toNotebook: nb.id)
-                    newTagText = ""
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
+            Divider()
+
+            Button(role: .destructive) {
+                store.deleteNotebook(id: nb.id, ink: ink)
+            } label: { Label("Delete File", systemImage: "trash") }
         }
-        .padding(.horizontal, 4)
     }
 
-    private var newNotebookSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Create Notebook")
-                .font(.headline)
-            TextField("Notebook Title", text: $newNotebookTitle)
-                .textFieldStyle(.roundedBorder)
-            Picker("Paper Template", selection: $newNotebookTemplate) {
-                ForEach(PaperTemplate.allCases) { tpl in
-                    Label(tpl.displayName, systemImage: tpl.iconName).tag(tpl)
+    // MARK: - VS Code Inline Creation Input Row
+
+    private func inlineCreationRow(kind: InlineCreationKind, parentID: UUID?, depth: Int) -> some View {
+        HStack(spacing: 0) {
+            indentGuides(depth: depth)
+
+            HStack(spacing: 6) {
+                if kind == .folder {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(palette.textMuted)
+                        .frame(width: 12)
+                } else {
+                    Color.clear.frame(width: 12)
                 }
+
+                Image(systemName: kind == .folder ? "folder.fill" : "doc.text")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 15)
+
+                TextField(kind == .folder ? "Folder name…" : "File name…", text: $inlineDraftName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textPrimary)
+                    .focused($isInlineFieldFocused)
+                    .onSubmit {
+                        commitInlineCreation()
+                    }
+                    .onKeyPress(.escape) {
+                        cancelInlineCreation()
+                        return .handled
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(palette.accent, lineWidth: 1.2))
+
+                Button {
+                    commitInlineCreation()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    cancelInlineCreation()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .buttonStyle(.plain)
             }
-            .pickerStyle(.segmented)
-            HStack {
-                Spacer()
-                Button("Cancel") { isCreatingNotebook = false }
-                Button("Create") {
-                    let title = newNotebookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                    store.createNotebook(
-                        title: title.isEmpty ? "Untitled Note" : title,
-                        template: newNotebookTemplate,
-                        tone: workspace.themeMode.isDark ? .obsidianDark : .crispWhite
-                    )
-                    isCreatingNotebook = false
-                }
-                .buttonStyle(.borderedProminent)
+            .padding(.horizontal, 6)
+            .frame(height: 28)
+        }
+        .padding(.horizontal, 4)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                isInlineFieldFocused = true
             }
         }
-        .padding(20)
-        .frame(width: 380)
+    }
+
+    private var emptyExplorerState: some View {
+        VStack(spacing: 8) {
+            Text(store.searchQuery.isEmpty ? "No files or folders yet" : "No matching files")
+                .font(.caption)
+                .foregroundStyle(palette.textMuted)
+            if store.searchQuery.isEmpty {
+                HStack(spacing: 8) {
+                    Button {
+                        beginInlineCreation(.file, in: store.selectedFolderID)
+                    } label: {
+                        Label("New File", systemImage: "doc.badge.plus")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        beginInlineCreation(.folder, in: store.selectedFolderID)
+                    } label: {
+                        Label("New Folder", systemImage: "folder.badge.plus")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+    }
+
+    // MARK: - Explorer Helpers
+
+    private func beginInlineCreation(_ kind: InlineCreationKind, in parentID: UUID?) {
+        isRootExpanded = true
+        store.selectedFolderID = parentID
+        if let parentID {
+            expandedFolderIDs.insert(parentID)
+            expandAncestors(of: parentID)
+        }
+        inlineCreationKind = kind
+        inlineCreationParentID = parentID
+        inlineDraftName = ""
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            isInlineFieldFocused = true
+        }
+    }
+
+    private func commitInlineCreation() {
+        guard let kind = inlineCreationKind else { return }
+        let name = inlineDraftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetParent = inlineCreationParentID
+        cancelInlineCreation()
+        guard !name.isEmpty else { return }
+
+        switch kind {
+        case .folder:
+            if let created = store.createFolder(name: name, parentID: targetParent) {
+                if let targetParent { expandedFolderIDs.insert(targetParent) }
+                expandedFolderIDs.insert(created.id)
+                store.selectedFolderID = created.id
+            }
+        case .file:
+            _ = store.createNotebook(
+                title: name,
+                template: .dotted,
+                tone: PaperTone.defaultTone(for: workspace.themeMode),
+                sizePreset: .a4Portrait,
+                coverColorHex: "#3B82F6",
+                folderID: .some(targetParent)
+            )
+            if let targetParent { expandedFolderIDs.insert(targetParent) }
+            onSelectNotebook?()
+        }
+    }
+
+    private func cancelInlineCreation() {
+        inlineCreationKind = nil
+        inlineCreationParentID = nil
+        inlineDraftName = ""
+        isInlineFieldFocused = false
+    }
+
+    private func expandAncestors(of folderID: UUID?) {
+        var cur = folderID
+        var guardCounter = 0
+        while let fid = cur, guardCounter < 32 {
+            expandedFolderIDs.insert(fid)
+            cur = store.folders.first(where: { $0.id == fid })?.parentID
+            guardCounter += 1
+        }
+    }
+
+    private func folderBreadcrumbPath(_ folder: NotebookFolder) -> String {
+        var parts = [folder.name]
+        var cur = folder.parentID
+        var guardCounter = 0
+        while let pid = cur, let parent = store.folders.first(where: { $0.id == pid }), guardCounter < 16 {
+            parts.append(parent.name)
+            cur = parent.parentID
+            guardCounter += 1
+        }
+        return parts.reversed().joined(separator: " / ")
     }
 }

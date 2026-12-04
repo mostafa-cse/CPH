@@ -10,10 +10,21 @@ public enum CPHModule: String, CaseIterable, Codable, Sendable, Identifiable {
     case graph
     case matrix
     case points
-    case geometry
     case chess
 
     public var id: String { rawValue }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if raw == "geometry" {
+            self = .points
+        } else if let m = CPHModule(rawValue: raw) {
+            self = m
+        } else {
+            self = .notebooks
+        }
+    }
 
     public var title: String {
         switch self {
@@ -21,7 +32,6 @@ public enum CPHModule: String, CaseIterable, Codable, Sendable, Identifiable {
         case .graph: return "Graph"
         case .matrix: return "Matrix"
         case .points: return "Points"
-        case .geometry: return "Geometry"
         case .chess: return "Chess"
         }
     }
@@ -31,8 +41,7 @@ public enum CPHModule: String, CaseIterable, Codable, Sendable, Identifiable {
         case .notebooks: return "Noteful Notebooks"
         case .graph: return "Graph Editor"
         case .matrix: return "Matrix & Grid"
-        case .points: return "Points Plane"
-        case .geometry: return "Geometry Solver"
+        case .points: return "Points & Geometry"
         case .chess: return "Chess & Boards"
         }
     }
@@ -43,7 +52,6 @@ public enum CPHModule: String, CaseIterable, Codable, Sendable, Identifiable {
         case .graph: return "point.3.connected.trianglepath.dotted"
         case .matrix: return "square.grid.3x3"
         case .points: return "dot.scope"
-        case .geometry: return "skew"
         case .chess: return "checkerboard.rectangle"
         }
     }
@@ -54,8 +62,7 @@ public enum CPHModule: String, CaseIterable, Codable, Sendable, Identifiable {
         case .graph: return "2"
         case .matrix: return "3"
         case .points: return "4"
-        case .geometry: return "5"
-        case .chess: return "6"
+        case .chess: return "5"
         }
     }
 }
@@ -111,9 +118,6 @@ public final class AppWorkspaceState {
     public var isFullDisplayMode: Bool = false
     public var isShortcutsHelpPresented: Bool = false
     private var sidebarBeforeFullDisplay: Bool = true
-
-    /// When true, Points and Geometry tabs share the same underlying coordinate plane.
-    public var syncPointsAndGeometry: Bool = false
 
     /// Pending snapshot queued from a visualizer to embed into the active Notebook page.
     public var pendingSnapshot: VisualizerSnapshotPayload?

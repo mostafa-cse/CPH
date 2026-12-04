@@ -8,7 +8,6 @@ public struct CPHApp: App {
     @State private var graphStore = GraphEditorStore()
     @State private var matrixStore = MatrixStore()
     @State private var pointsStore = GeometryStore(storageKey: "points_scene_v1", seedPolygon: false)
-    @State private var geometryStore = GeometryStore(storageKey: "geometry_scene_v1", seedPolygon: true)
     @State private var chessStore = ChessStore()
 
     public init() {}
@@ -16,10 +15,9 @@ public struct CPHApp: App {
     private var activeInkScope: String {
         switch workspace.activeModule {
         case .notebooks: return notebookStore.currentPage?.scopeKey ?? "nb_default"
-        case .graph: return "graph_canvas"
+        case .graph: return "graph:\(graphStore.currentTab.id.uuidString)"
         case .matrix: return "matrix_canvas"
         case .points: return "points_canvas"
-        case .geometry: return "geometry_canvas"
         case .chess: return "chess_canvas"
         }
     }
@@ -33,7 +31,6 @@ public struct CPHApp: App {
                 graphStore: graphStore,
                 matrixStore: matrixStore,
                 pointsStore: pointsStore,
-                geometryStore: geometryStore,
                 chessStore: chessStore
             )
             #if os(macOS)

@@ -7,11 +7,15 @@ public struct WorkspaceShellView: View {
     @Bindable public var graphStore: GraphEditorStore
     @Bindable public var matrixStore: MatrixStore
     @Bindable public var pointsStore: GeometryStore
-    @Bindable public var geometryStore: GeometryStore
     @Bindable public var chessStore: ChessStore
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Namespace private var topBarNamespace
     @State private var isCompactLibrarySheetPresented = false
+    @State private var containerWidth: CGFloat = 1100
+    @State private var isSidebarToggleHovered = false
+    @State private var isThemeButtonHovered = false
+    @State private var isFullDisplayHovered = false
 
     public init(
         workspace: AppWorkspaceState,
@@ -20,7 +24,6 @@ public struct WorkspaceShellView: View {
         graphStore: GraphEditorStore,
         matrixStore: MatrixStore,
         pointsStore: GeometryStore,
-        geometryStore: GeometryStore,
         chessStore: ChessStore
     ) {
         self.workspace = workspace
@@ -29,27 +32,41 @@ public struct WorkspaceShellView: View {
         self.graphStore = graphStore
         self.matrixStore = matrixStore
         self.pointsStore = pointsStore
-        self.geometryStore = geometryStore
         self.chessStore = chessStore
     }
 
     private var palette: CPHPalette { workspace.palette }
-    private var isCompactWidth: Bool { sizeClass == .compact }
+    private var isCompactWidth: Bool { sizeClass == .compact || containerWidth < 740 }
+    private var isMediumWidth: Bool { containerWidth < 1020 }
+
+    private var activeInkScope: String {
+        switch workspace.activeModule {
+        case .notebooks: return notebookStore.currentPage?.scopeKey ?? "nb_default"
+        case .graph: return "graph:\(graphStore.currentTab.id.uuidString)"
+        case .matrix: return "matrix_canvas"
+        case .points: return "points_canvas"
+        case .chess: return "chess_canvas"
+        }
+    }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if !workspace.isFullDisplayMode {
-                topNavigationBar
-                Divider().overlay(palette.border)
-            }
-
-            ZStack {
-                activeModuleView
-                if workspace.isFullDisplayMode {
-                    fullDisplayCornerHUD
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                if !workspace.isFullDisplayMode {
+                    topNavigationBar
+                    Divider().overlay(palette.border)
                 }
-                toastBanner
+
+                ZStack {
+                    activeModuleView
+                    if workspace.isFullDisplayMode {
+                        fullDisplayCornerHUD
+                    }
+                    toastBanner
+                }
             }
+            .onAppear { containerWidth = geo.size.width }
+            .onChange(of: geo.size.width) { _, newW in containerWidth = newW }
         }
         .background(palette.canvasBackground)
         .foregroundStyle(palette.textPrimary)
@@ -64,13 +81,18 @@ public struct WorkspaceShellView: View {
         }
         .sheet(isPresented: $isCompactLibrarySheetPresented) {
             NavigationStack {
-                NotebookLibraryView(store: notebookStore, workspace: workspace)
-                    .navigationTitle("Notebooks")
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { isCompactLibrarySheetPresented = false }
-                        }
+                NotebookLibraryView(
+                    store: notebookStore,
+                    workspace: workspace,
+                    ink: ink,
+                    onSelectNotebook: { isCompactLibrarySheetPresented = false }
+                )
+                .navigationTitle("Notebooks")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { isCompactLibrarySheetPresented = false }
                     }
+                }
             }
         }
         .onKeyPress(.escape) {
@@ -88,12 +110,15 @@ public struct WorkspaceShellView: View {
         }
     }
 
-    // MARK: - Top Navigation Header
+    // MARK: - Top Navigation Header (Signature CPH Studio Command Deck)
 
     private var topNavigationBar: some View {
-        HStack(spacing: 10) {
-            // Sidebar Toggle & Brand
-            HStack(spacing: 8) {
+        let isDark = workspace.themeMode.isDark
+        let sepColor = palette.border.opacity(0.85)
+
+        return HStack(spacing: 10) {
+            // 1. Signature Brand Emblem + Sidebar Capsule
+            HStack(spacing: 0) {
                 Button {
                     if isCompactWidth && workspace.activeModule == .notebooks {
                         isCompactLibrarySheetPresented = true
@@ -104,146 +129,484 @@ public struct WorkspaceShellView: View {
                     }
                 } label: {
                     Image(systemName: "sidebar.leading")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(workspace.isSidebarVisible ? palette.accent : palette.textSecondary)
+                        .frame(width: 30, height: 28)
+                        .background(
+                            Circle().fill(
+                                isSidebarToggleHovered
+                                    ? (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                                    : Color.clear
+                            )
+                        )
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.12)) { isSidebarToggleHovered = hovering }
+                }
                 .help("Toggle Sidebar (⌘B)")
 
                 if !isCompactWidth {
-                    Text("CPH")
-                        .font(CPHFont.mono(15, weight: .bold))
-                        .foregroundStyle(palette.accent)
-                }
-            }
+                    Rectangle()
+                        .fill(sepColor)
+                        .frame(width: 1, height: 14)
+                        .padding(.horizontal, 4)
 
-            // 6-Module Tab Strip
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(CPHModule.allCases) { mod in
-                        let selected = workspace.activeModule == mod
-                        Button {
-                            workspace.activeModule = mod
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: mod.symbolName)
-                                    .font(.caption.weight(.semibold))
-                                Text(mod.title)
-                                    .font(.caption.weight(selected ? .bold : .medium))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selected ? palette.accent : Color.clear)
-                            )
-                            .foregroundStyle(selected ? Color.white : palette.textSecondary)
+                    HStack(spacing: 6) {
+                        // Geometric CPH Studio Monogram Emblem
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(palette.accent.opacity(isDark ? 0.18 : 0.14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .stroke(palette.accent.opacity(0.5), lineWidth: 0.85)
+                                )
+                                .frame(width: 20, height: 20)
+                            Image(systemName: "point.3.connected.trianglepath.dotted")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(palette.accent)
                         }
-                        .buttonStyle(.plain)
-                        .help("\(mod.fullTitle) (⌘\(mod.shortcutDigit))")
+
+                        Text("CPH")
+                            .font(CPHFont.mono(12.5, weight: .bold))
+                            .tracking(1.2)
+                            .foregroundStyle(palette.textPrimary)
                     }
+                    .padding(.leading, 2)
+                    .padding(.trailing, 8)
                 }
-                .padding(3)
-                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+            .padding(.leading, 3)
+            .frame(height: 34)
+            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
 
-            Spacer(minLength: 4)
+            // 2. Floating Sliding-Pill 6-Module Navigation Dock
+            topBarModuleDock
 
-            // Global Pen, Pencil, Highlighter, Eraser, Lasso, Tape & Laser Quick Cluster (Always visible across all 6 modules)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
-                    quickDrawButton(.fountainPen, icon: "pencil.tip", help: "Fountain Pen")
-                    quickDrawButton(.ballpointPen, icon: "pencil.line", help: "Ballpoint Pen")
-                    quickDrawButton(.pencil, icon: "pencil", help: "Pencil")
-                    quickDrawButton(.highlighter, icon: "highlighter", help: "Highlighter")
-                    quickDrawButton(.eraser, icon: "eraser", help: "Eraser")
-                    quickDrawButton(.lasso, icon: "lasso", help: "Ink Lasso")
-                    quickDrawButton(.tape, icon: "rectangle.dashed", help: "Tape (Reveal)")
-                    quickDrawButton(.laser, icon: "laser.burst", help: "Laser Pointer")
-                }
-                .padding(3)
-            }
-            .frame(maxWidth: isCompactWidth ? 168 : 250)
-            .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            Spacer(minLength: 6)
 
-            if !isCompactWidth {
-                // Global 0-idx / 1-idx / Rev Indexing Toggle
+            // 3. Handwritten Tools Studio Pill (Global across all 6 sections)
+            topBarNotefulToolPill
+
+            // 4. Quick Theme Switcher directly to the right of handwritten tools
+            topBarThemeButton
+
+            // 5. Contextual Indexing Capsule (Matrix / Points / Geometry / Chess)
+            if !isMediumWidth && workspace.activeModule != .notebooks && workspace.activeModule != .graph {
                 HStack(spacing: 2) {
-                    Button("0-idx") { workspace.indexingMode = .zero }
-                        .buttonStyle(.bordered)
-                        .tint(workspace.indexingMode == .zero ? palette.accent : palette.textMuted)
-                    Button("1-idx") { workspace.indexingMode = .one }
-                        .buttonStyle(.bordered)
-                        .tint(workspace.indexingMode == .one ? palette.accent : palette.textMuted)
-                    Button("Rev") { workspace.isReversedIndexing.toggle() }
-                        .buttonStyle(.bordered)
-                        .tint(workspace.isReversedIndexing ? palette.accent : palette.textMuted)
-                }
-                .font(CPHFont.mono(10, weight: .semibold))
-                .controlSize(.small)
-            }
-
-            // Full Display Mode Toggle (iPadOS & macOS)
-            Button {
-                withAnimation(.snappy(duration: 0.22)) {
-                    workspace.toggleFullDisplayMode()
-                }
-            } label: {
-                Image(systemName: workspace.isFullDisplayMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("Full Display Mode (⌘⇧F)")
-
-            // Theme & Shortcuts Menu
-            Menu {
-                Picker("Theme", selection: $workspace.themeMode) {
-                    ForEach(CPHThemeMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                    topBarIndexPill("0-idx", active: workspace.indexingMode == .zero) {
+                        workspace.indexingMode = .zero
+                    }
+                    topBarIndexPill("1-idx", active: workspace.indexingMode == .one) {
+                        workspace.indexingMode = .one
+                    }
+                    topBarIndexPill("Rev", active: workspace.isReversedIndexing) {
+                        workspace.isReversedIndexing.toggle()
                     }
                 }
-                Divider()
-                Button("Full Display Mode") {
+                .padding(.horizontal, 3)
+                .frame(height: 34)
+                .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+            }
+
+            // 6. Paired Window Utility Capsule (Full Display + Options Menu without macOS chevron)
+            HStack(spacing: 0) {
+                Button {
                     withAnimation(.snappy(duration: 0.22)) {
                         workspace.toggleFullDisplayMode()
                     }
+                } label: {
+                    Image(systemName: workspace.isFullDisplayMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(workspace.isFullDisplayMode ? palette.accent : (isFullDisplayHovered ? palette.textPrimary : palette.textSecondary))
+                        .frame(width: 30, height: 28)
+                        .background(
+                            Circle().fill(
+                                isFullDisplayHovered
+                                    ? (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                                    : Color.clear
+                            )
+                        )
                 }
-                #if os(macOS)
-                Button("Toggle Native Mac Full Screen") {
-                    workspace.toggleMacNativeFullScreen()
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.12)) { isFullDisplayHovered = hovering }
                 }
-                #endif
-                Divider()
-                Button("0-idx / 1-idx") { workspace.toggleIndexingBase() }
-                Button("Toggle Reversed Indices") { workspace.isReversedIndexing.toggle() }
-                Divider()
-                Button("Keyboard Shortcuts") { workspace.isShortcutsHelpPresented = true }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.title3)
+                .help("Full Display Mode (⌘⇧F)")
+
+                Rectangle()
+                    .fill(sepColor)
+                    .frame(width: 1, height: 14)
+                    .padding(.horizontal, 2)
+
+                Menu {
+                    Picker("Theme", selection: $workspace.themeMode) {
+                        ForEach(CPHThemeMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    Divider()
+                    Button("Full Display Mode") {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            workspace.toggleFullDisplayMode()
+                        }
+                    }
+                    #if os(macOS)
+                    Button("Toggle Native Mac Full Screen") {
+                        workspace.toggleMacNativeFullScreen()
+                    }
+                    #endif
+                    Divider()
+                    Button("0-idx / 1-idx") { workspace.toggleIndexingBase() }
+                    Button("Toggle Reversed Indices") { workspace.isReversedIndexing.toggle() }
+                    Divider()
+                    Button("Keyboard Shortcuts") { workspace.isShortcutsHelpPresented = true }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 30, height: 28)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Workspace Options & Shortcuts")
             }
-            .buttonStyle(.borderless)
+            .padding(.horizontal, 3)
+            .frame(height: 34)
+            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(palette.surface)
+        .padding(.vertical, 7)
+        .background(
+            LinearGradient(
+                colors: [
+                    palette.surfaceElevated.opacity(isDark ? 0.55 : 0.35),
+                    palette.surface
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white.opacity(isDark ? 0.05 : 0.7))
+                .frame(height: 0.5)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(palette.border.opacity(0.9))
+                .frame(height: 0.85)
+        }
+    }
+
+    private var topBarModuleDock: some View {
+        let dockRow = HStack(spacing: 2) {
+            ForEach(CPHModule.allCases) { mod in
+                TopBarModuleTab(
+                    module: mod,
+                    isSelected: workspace.activeModule == mod,
+                    compact: isCompactWidth,
+                    theme: workspace.themeMode,
+                    namespace: topBarNamespace
+                ) {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                        workspace.activeModule = mod
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 34)
+
+        return ViewThatFits(in: .horizontal) {
+            dockRow
+                .fixedSize(horizontal: true, vertical: false)
+                .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+            ScrollView(.horizontal, showsIndicators: false) {
+                dockRow
+            }
+            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+        }
+    }
+
+    private func topBarIndexPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(CPHFont.mono(10.5, weight: .semibold))
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(
+                    Capsule().fill(active ? palette.accent : Color.clear)
+                )
+                .foregroundStyle(active ? palette.accentInk : palette.textSecondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var topBarNotefulToolPill: some View {
+        let scope = activeInkScope
+        let sepColor = workspace.themeMode.isDark ? Color.white.opacity(0.11) : palette.border.opacity(0.8)
+
+        let pillContent = HStack(spacing: 2) {
+            // Group 1: Smart History (Undo / Redo — handles Ink + Graph + Matrix edits seamlessly)
+            let canUndoAny = ink.canUndo(scope: scope)
+                || (workspace.activeModule == .graph && graphStore.canUndo)
+                || (workspace.activeModule == .matrix && matrixStore.canUndo)
+                || (workspace.activeModule == .points && pointsStore.canUndo)
+            let canRedoAny = ink.canRedo(scope: scope)
+                || (workspace.activeModule == .graph && graphStore.canRedo)
+                || (workspace.activeModule == .matrix && matrixStore.canRedo)
+                || (workspace.activeModule == .points && pointsStore.canRedo)
+
+            Button {
+                if ink.canUndo(scope: scope) {
+                    ink.undo(scope: scope)
+                } else if workspace.activeModule == .graph && graphStore.canUndo {
+                    graphStore.undo()
+                } else if workspace.activeModule == .matrix && matrixStore.canUndo {
+                    matrixStore.undo()
+                } else if workspace.activeModule == .points && pointsStore.canUndo {
+                    pointsStore.undo()
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 26, height: 26)
+                    .foregroundStyle(canUndoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canUndoAny)
+            .help("Undo (⌥⌘Z)")
+
+            Button {
+                if ink.canRedo(scope: scope) {
+                    ink.redo(scope: scope)
+                } else if workspace.activeModule == .graph && graphStore.canRedo {
+                    graphStore.redo()
+                } else if workspace.activeModule == .matrix && matrixStore.canRedo {
+                    matrixStore.redo()
+                } else if workspace.activeModule == .points && pointsStore.canRedo {
+                    pointsStore.redo()
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 26, height: 26)
+                    .foregroundStyle(canRedoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canRedoAny)
+            .help("Redo (⇧⌥⌘Z)")
+
+            Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
+
+            // Group 2: Pointer & Drawing Instruments (Unified Single-Accent Monochrome Chrome)
+            ProToolOrb(
+                icon: "hand.point.up.left",
+                isSelected: ink.activeTool == .none,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Pan & Select (Esc)"
+            ) {
+                ink.activeTool = .none
+                ink.clearSelection()
+            }
+
+            ProToolOrb(
+                icon: "pencil.tip",
+                isSelected: ink.activeTool == .fountainPen,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Fountain Pen (⌘⇧P)"
+            ) {
+                ink.selectTool(.fountainPen)
+            }
+
+            ProToolOrb(
+                icon: "pencil.line",
+                isSelected: ink.activeTool == .ballpointPen,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Ballpoint Pen"
+            ) {
+                ink.selectTool(.ballpointPen)
+            }
+
+            ProToolOrb(
+                icon: "pencil",
+                isSelected: ink.activeTool == .pencil,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Graphite Pencil"
+            ) {
+                ink.selectTool(.pencil)
+            }
+
+            ProToolOrb(
+                icon: "highlighter",
+                isSelected: ink.activeTool == .highlighter,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Highlighter"
+            ) {
+                ink.selectTool(.highlighter)
+            }
+
+            ProToolOrb(
+                icon: "eraser",
+                isSelected: ink.activeTool == .eraser,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Eraser (⌘⇧E)"
+            ) {
+                ink.selectTool(.eraser)
+            }
+
+            Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
+
+            // Group 3: Selection, Active Recall & Presentation
+            ProToolOrb(
+                icon: "lasso",
+                isSelected: ink.activeTool == .lasso,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Lasso Select"
+            ) {
+                ink.selectTool(.lasso)
+            }
+
+            ProToolOrb(
+                icon: "rectangle.dashed",
+                isSelected: ink.activeTool == .tape,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Active-Recall Tape"
+            ) {
+                ink.selectTool(.tape)
+            }
+
+            ProToolOrb(
+                icon: "laser.burst",
+                isSelected: ink.activeTool == .laser,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Laser Pointer (⌘⇧L)"
+            ) {
+                ink.selectTool(.laser)
+            }
+
+            Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
+
+            // Group 4: Insert Text Box
+            ProToolOrb(
+                icon: "textbox",
+                isSelected: false,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: "Insert Text / Code Box"
+            ) {
+                insertTextBoxForActiveModule()
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 34)
+
+        return ViewThatFits(in: .horizontal) {
+            pillContent
+                .fixedSize(horizontal: true, vertical: false)
+                .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+            ScrollView(.horizontal, showsIndicators: false) {
+                pillContent
+            }
+            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+        }
+    }
+
+    private var topBarThemeButton: some View {
+        let iconName: String = {
+            switch workspace.themeMode {
+            case .graphite: return "circle.lefthalf.filled"
+            case .obsidian: return "moon.fill"
+            case .paperLight: return "sun.max.fill"
+            }
+        }()
+        let title = workspace.themeMode.displayName
+        let isDark = workspace.themeMode.isDark
+
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) {
+                switch workspace.themeMode {
+                case .graphite: workspace.themeMode = .obsidian
+                case .obsidian: workspace.themeMode = .paperLight
+                case .paperLight: workspace.themeMode = .graphite
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                ZStack {
+                    Circle()
+                        .fill(palette.accent.opacity(isDark ? 0.18 : 0.14))
+                        .frame(width: 20, height: 20)
+                    Image(systemName: iconName)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
+                if !isCompactWidth {
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(isThemeButtonHovered ? palette.textPrimary : palette.textPrimary.opacity(0.92))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, isCompactWidth ? 6 : 11)
+            .frame(height: 34)
+            .fixedSize(horizontal: true, vertical: false)
+            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) { isThemeButtonHovered = hovering }
+        }
+        .help("Switch Theme (Charcoal / Dark Black / Soft White)")
     }
 
     private func quickDrawButton(_ tool: InkToolKind, icon: String, help: String) -> some View {
-        let active = ink.activeTool == tool
-        return Button {
+        ProToolOrb(
+            icon: icon,
+            isSelected: ink.activeTool == tool,
+            accentColor: palette.accent,
+            size: 26,
+            iconSize: 12,
+            theme: workspace.themeMode,
+            help: help
+        ) {
             ink.selectTool(tool)
-        } label: {
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
-                .frame(width: 26, height: 24)
         }
-        .buttonStyle(.plain)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(active ? (tool == .laser ? Color(hex: "#F43F5E") : palette.accent) : Color.clear)
-        )
-        .foregroundStyle(active ? Color.white : (tool == .laser ? Color(hex: "#F43F5E") : palette.textSecondary))
-        .help(help)
+    }
+
+    private func insertTextBoxForActiveModule() {
+        ink.activeTool = .none
+        switch workspace.activeModule {
+        case .notebooks:
+            notebookStore.updateCurrentPage(immediateSave: true) { p in
+                let newBox = NotebookTextBox(
+                    layerId: p.activeLayerID,
+                    x: min(p.width - 280, 96 + Double((p.textBoxes.count % 4) * 32)),
+                    y: min(p.height - 140, 110 + Double((p.textBoxes.count % 4) * 32)),
+                    text: "// Complexity: O(N log N)\n",
+                    colorHex: "#38BDF8"
+                )
+                p.textBoxes.append(newBox)
+            }
+            workspace.showToast("Inserted text box on page")
+        case .graph:
+            graphStore.addFloatingText(colorHex: workspace.themeMode.isDark ? "#F0EEE9" : "#111318")
+            workspace.showToast("Inserted floating text on graph")
+        default:
+            workspace.showToast("Switch to Notebooks or Graph to insert text boxes")
+        }
     }
 
     // MARK: - Module Routing
@@ -254,11 +617,16 @@ public struct WorkspaceShellView: View {
         case .notebooks:
             HStack(spacing: 0) {
                 if workspace.isSidebarVisible && !isCompactWidth {
-                    NotebookLibraryView(store: notebookStore, workspace: workspace)
-                        .frame(width: 290)
+                    NotebookLibraryView(store: notebookStore, workspace: workspace, ink: ink)
+                        .frame(width: isMediumWidth ? 236 : 272)
                     Divider().overlay(palette.border)
                 }
-                NotebookEditorView(store: notebookStore, ink: ink, workspace: workspace)
+                NotebookEditorView(
+                    store: notebookStore,
+                    ink: ink,
+                    workspace: workspace,
+                    onOpenLibraryDrawer: isCompactWidth ? { isCompactLibrarySheetPresented = true } : nil
+                )
             }
         case .graph:
             GraphEditorView(store: graphStore, ink: ink, workspace: workspace)
@@ -270,13 +638,6 @@ public struct WorkspaceShellView: View {
                 ink: ink,
                 workspace: workspace,
                 variant: .points
-            )
-        case .geometry:
-            GeometryCanvasView(
-                store: workspace.syncPointsAndGeometry ? pointsStore : geometryStore,
-                ink: ink,
-                workspace: workspace,
-                variant: .geometry
             )
         case .chess:
             ChessVisualizerView(store: chessStore, ink: ink, workspace: workspace)
@@ -306,7 +667,10 @@ public struct WorkspaceShellView: View {
 
                     quickDrawButton(.fountainPen, icon: "pencil.tip", help: "Fountain Pen")
                     quickDrawButton(.pencil, icon: "pencil", help: "Pencil")
+                    quickDrawButton(.highlighter, icon: "highlighter", help: "Highlighter")
+                    quickDrawButton(.eraser, icon: "eraser", help: "Eraser")
                     quickDrawButton(.lasso, icon: "lasso", help: "Ink Lasso")
+                    quickDrawButton(.tape, icon: "rectangle.dashed", help: "Tape (Reveal)")
                     quickDrawButton(.laser, icon: "laser.burst", help: "Laser Pointer")
 
                     #if os(macOS)
@@ -376,18 +740,73 @@ public struct WorkspaceShellView: View {
                     .buttonStyle(.borderedProminent)
             }
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
-                GridRow { Text("⌘1 – ⌘6").font(CPHFont.mono(12, weight: .bold)); Text("Switch between Notebooks, Graph, Matrix, Points, Geometry, Chess") }
+                GridRow { Text("⌘1 – ⌘5").font(CPHFont.mono(12, weight: .bold)); Text("Switch between Notebooks, Graph, Matrix, Points & Geometry, Chess") }
                 GridRow { Text("⌘⇧F").font(CPHFont.mono(12, weight: .bold)); Text("Toggle Full Display Mode (iPadOS & macOS)") }
                 GridRow { Text("⌘B").font(CPHFont.mono(12, weight: .bold)); Text("Collapse / Expand Inspector Sidebar") }
                 GridRow { Text("⌘I").font(CPHFont.mono(12, weight: .bold)); Text("Toggle 0-indexed / 1-indexed") }
-                GridRow { Text("⌘Z / ⇧⌘Z").font(CPHFont.mono(12, weight: .bold)); Text("Undo / Redo Ink") }
-                GridRow { Text("Esc").font(CPHFont.mono(12, weight: .bold)); Text("Exit active Pen / Pencil / Laser tool") }
+                GridRow { Text("⌘⇧P / ⌘⇧L / ⌘⇧E").font(CPHFont.mono(12, weight: .bold)); Text("Toggle Fountain Pen / Laser Pointer / Eraser") }
+                GridRow { Text("⌥⌘Z / ⇧⌥⌘Z").font(CPHFont.mono(12, weight: .bold)); Text("Undo / Redo Ink") }
+                GridRow { Text("Esc").font(CPHFont.mono(12, weight: .bold)); Text("Exit active Pen / Pencil / Laser tool or Full Display") }
                 GridRow { Text("Pencil 2x Tap").font(CPHFont.mono(12, weight: .bold)); Text("Toggle Pen ↔ Eraser (iPadOS)") }
                 GridRow { Text("Hold at Stroke End").font(CPHFont.mono(12, weight: .bold)); Text("Snap Lines, Circles & Rectangles") }
             }
             .font(.subheadline)
         }
         .padding(22)
-        .frame(width: 520)
+        .frame(minWidth: 320, idealWidth: 480, maxWidth: 540)
+    }
+}
+
+private struct TopBarModuleTab: View {
+    let module: CPHModule
+    let isSelected: Bool
+    let compact: Bool
+    let theme: CPHThemeMode
+    let namespace: Namespace.ID
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var palette: CPHPalette { CPHPalette.forTheme(theme) }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: module.symbolName)
+                    .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                if !compact || isSelected {
+                    Text(module.title)
+                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, compact && !isSelected ? 8 : 11)
+            .frame(height: 28)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(palette.accent)
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(theme.isDark ? 0.16 : 0.25), lineWidth: 0.75)
+                        )
+                        .matchedGeometryEffect(id: "cphActiveModuleTab", in: namespace)
+                } else if isHovered {
+                    Capsule()
+                        .fill(theme.isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.05))
+                }
+            }
+            .foregroundStyle(
+                isSelected
+                    ? palette.accentInk
+                    : (isHovered ? palette.textPrimary : palette.textSecondary)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) { isHovered = hovering }
+        }
+        .help("\(module.fullTitle) (⌘\(module.shortcutDigit))")
     }
 }

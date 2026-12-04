@@ -322,7 +322,7 @@ public enum GraphParsers {
             for j in startJ..<n {
                 let val = matrix[i][j]
                 guard val != 0 else { continue }
-                let wStr = allBinary ? nil : (val.truncatingRemainder(dividingBy: 1) == 0 ? String(Int64(val)) : String(val))
+                let wStr = allBinary ? nil : CPNumberFormat.format(val, precision: "%.3g")
                 edges.append(GraphEdge(
                     source: nodes[i].id,
                     target: nodes[j].id,
@@ -495,12 +495,23 @@ public enum GraphParsers {
     }
 
     public static func toggleIndexing(_ data: GraphData, toZeroIndexed: Bool) -> GraphData {
+        let intLabels = data.nodes.compactMap { Int($0.label) }
+        guard !intLabels.isEmpty else { return data }
+        let minLabel = intLabels.min() ?? 0
+        if toZeroIndexed && minLabel <= 0 {
+            // Already 0-indexed (or has negative labels); shifting down would cause ID collisions.
+            return data
+        }
+        if !toZeroIndexed && minLabel >= 1 {
+            // Already 1-indexed; avoid double-shifting.
+            return data
+        }
         var out = data
         let shift = toZeroIndexed ? -1 : 1
         var remap: [String: String] = [:]
         for i in out.nodes.indices {
             if let num = Int(out.nodes[i].label) {
-                let nextVal = max(toZeroIndexed ? 0 : 1, num + shift)
+                let nextVal = num + shift
                 let nextStr = String(nextVal)
                 remap[out.nodes[i].id] = nextStr
                 out.nodes[i].id = nextStr

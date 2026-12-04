@@ -340,3 +340,20 @@ public struct CPBigInt: Equatable, Comparable, Hashable, Sendable, CustomStringC
         return x
     }
 }
+
+/// Safe numeric formatting helpers that avoid `Int64(Double)` overflow traps on large CP values.
+public enum CPNumberFormat {
+    public static func format(_ v: Double, precision: String = "%.3g") -> String {
+        guard v.isFinite else { return v.isNaN ? "NaN" : (v > 0 ? "∞" : "-∞") }
+        let rounded = v.rounded()
+        if abs(v - rounded) < 1e-9 && abs(rounded) < 9.0e18 {
+            return String(Int64(rounded))
+        }
+        return String(format: precision, v)
+    }
+
+    public static func safeInt64(_ v: Double) -> Int64? {
+        guard v.isFinite && abs(v) < 9.0e18 else { return nil }
+        return Int64(v.rounded())
+    }
+}

@@ -1,4 +1,4 @@
-name: Build macOS GUI Installers & Run Tests
+name: Build macOS & iPadOS Installers & Run Tests
 
 on:
   push:
@@ -48,29 +48,20 @@ jobs:
               -destination 'generic/platform=iOS Simulator'
           fi
 
-      - name: Verify iPadOS Device Build
+      - name: Build macOS & iPadOS Installers (DMG, PKG, IPA)
         run: |
-          xcodebuild build \
-            -project CPH.xcodeproj \
-            -scheme CPH \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+          chmod +x scripts/build-macos-installer.sh scripts/build-ipados-installer.sh scripts/build-all-installers.sh
+          ./scripts/build-all-installers.sh
 
-      - name: Build macOS GUI Installers (CPH.dmg & CPH-Installer.pkg)
-        run: |
-          chmod +x scripts/build-macos-installer.sh
-          ./scripts/build-macos-installer.sh
-
-      - name: Upload CPH.dmg and CPH-Installer.pkg Artifacts
+      - name: Upload macOS & iPadOS Installer Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CPH-macOS-Installers
+          name: CPH-Installers-macOS-iPadOS
           path: |
             dist/CPH.dmg
             dist/CPH-Installer.pkg
+            dist/CPH-iPadOS.ipa
+            dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -79,3 +70,5 @@ jobs:
           files: |
             dist/CPH.dmg
             dist/CPH-Installer.pkg
+            dist/CPH-iPadOS.ipa
+            dist/SHA256SUMS.txt

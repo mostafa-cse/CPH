@@ -19,30 +19,70 @@ public struct LayersInspectorPopover: View {
     private var palette: CPHPalette { CPHPalette.forTheme(theme) }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Page Layers", systemImage: "square.3.layers.3d")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Image(systemName: "square.3.layers.3d")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                Text("Page Layers")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
                 Spacer()
-                Button {
-                    let trimmed = newLayerName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    store.addLayer(name: trimmed.isEmpty ? nil : trimmed)
-                    newLayerName = ""
-                } label: {
-                    Label("Add", systemImage: "plus")
-                        .font(.caption.weight(.semibold))
+                if let page = store.currentPage {
+                    Text(verbatim: "\(page.layers.count) \(page.layers.count == 1 ? "layer" : "layers")")
+                        .font(CPHFont.mono(10, weight: .semibold))
+                        .foregroundStyle(palette.textMuted)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(palette.surfaceElevated))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
             }
+
+            // Sleek Integrated Studio Input Bar (no harsh native blue focus ring)
+            HStack(spacing: 6) {
+                TextField("New layer name…", text: $newLayerName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textPrimary)
+                    .focusEffectDisabled()
+                    .onSubmit { addNewLayer() }
+
+                Button {
+                    addNewLayer()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Add")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(Capsule().fill(palette.accent))
+                    .foregroundStyle(palette.accentInk)
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 4)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(palette.surfaceElevated)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(palette.border.opacity(0.9), lineWidth: 0.85)
+            )
 
             if let page = store.currentPage {
                 Text("Drawings, Tape, Text & Snapshots attach to the active layer.")
-                    .font(.caption)
+                    .font(.system(size: 10.5))
                     .foregroundStyle(palette.textMuted)
 
                 ScrollView {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 7) {
                         ForEach(Array(page.layers.enumerated().reversed()), id: \.element.id) { idx, layer in
                             layerRow(layer: layer, index: idx, totalCount: page.layers.count, activeID: page.activeLayerID)
                         }
@@ -51,73 +91,88 @@ public struct LayersInspectorPopover: View {
                 .frame(maxHeight: 300)
             } else {
                 Text("No page selected")
+                    .font(.caption)
                     .foregroundStyle(palette.textMuted)
             }
         }
         .padding(14)
         .frame(width: 320)
+        .background(palette.surface)
+    }
+
+    private func addNewLayer() {
+        let trimmed = newLayerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.addLayer(name: trimmed.isEmpty ? nil : trimmed)
+        newLayerName = ""
     }
 
     private func layerRow(layer: NotebookLayer, index: Int, totalCount: Int, activeID: UUID) -> some View {
         let isActive = layer.id == activeID
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 Button {
                     store.updateCurrentPage { $0.activeLayerID = layer.id }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(isActive ? palette.accent : palette.textMuted)
                         if editingLayerID == layer.id {
                             TextField("Layer name", text: $editingName, onCommit: {
                                 store.renameLayer(id: layer.id, name: editingName)
                                 editingLayerID = nil
                             })
-                            .textFieldStyle(.roundedBorder)
-                            .font(.subheadline)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(palette.canvasBackground, in: RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(palette.accent, lineWidth: 1))
                         } else {
                             Text(layer.name)
-                                .font(.subheadline.weight(isActive ? .semibold : .regular))
+                                .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
+                                .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                         }
                     }
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                Button {
-                    editingLayerID = layer.id
-                    editingName = layer.name
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.caption)
+                HStack(spacing: 2) {
+                    layerIconButton("pencil", active: editingLayerID == layer.id, help: "Rename Layer") {
+                        editingLayerID = layer.id
+                        editingName = layer.name
+                    }
+
+                    layerIconButton(
+                        layer.isVisible ? "eye.fill" : "eye.slash",
+                        active: false,
+                        tint: layer.isVisible ? palette.textPrimary : palette.textMuted,
+                        help: "Toggle Layer Visibility"
+                    ) {
+                        store.toggleLayerVisibility(id: layer.id)
+                    }
+
+                    layerIconButton(
+                        layer.isLocked ? "lock.fill" : "lock.open",
+                        active: false,
+                        tint: layer.isLocked ? palette.accent : palette.textMuted,
+                        help: "Lock / Unlock Layer"
+                    ) {
+                        store.toggleLayerLock(id: layer.id)
+                    }
                 }
-                .buttonStyle(.borderless)
-
-                Button {
-                    store.toggleLayerVisibility(id: layer.id)
-                } label: {
-                    Image(systemName: layer.isVisible ? "eye.fill" : "eye.slash")
-                        .foregroundStyle(layer.isVisible ? palette.textPrimary : palette.textMuted)
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle Layer Visibility")
-
-                Button {
-                    store.toggleLayerLock(id: layer.id)
-                } label: {
-                    Image(systemName: layer.isLocked ? "lock.fill" : "lock.open")
-                        .foregroundStyle(layer.isLocked ? Color(hex: "#F59E0B") : palette.textMuted)
-                }
-                .buttonStyle(.borderless)
-                .help("Lock / Unlock Layer")
             }
 
             HStack(spacing: 8) {
-                Text("Opacity \(Int(layer.opacity * 100))%")
-                    .font(CPHFont.mono(10))
+                Text(verbatim: "\(Int((layer.opacity * 100).rounded()))%")
+                    .font(CPHFont.mono(10, weight: .semibold))
                     .foregroundStyle(palette.textMuted)
+                    .frame(width: 34, alignment: .leading)
+
                 Slider(
                     value: Binding(
                         get: { layer.opacity },
@@ -125,44 +180,62 @@ public struct LayersInspectorPopover: View {
                     ),
                     in: 0.1...1.0
                 )
+                .tint(palette.accent)
                 .controlSize(.mini)
 
-                Button {
-                    store.moveLayer(id: layer.id, offset: 1)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.caption2)
-                }
-                .buttonStyle(.borderless)
-                .disabled(index >= totalCount - 1)
+                HStack(spacing: 2) {
+                    layerIconButton("arrow.up", active: false, disabled: index >= totalCount - 1, help: "Move Layer Up") {
+                        store.moveLayer(id: layer.id, offset: 1)
+                    }
 
-                Button {
-                    store.moveLayer(id: layer.id, offset: -1)
-                } label: {
-                    Image(systemName: "arrow.down")
-                        .font(.caption2)
-                }
-                .buttonStyle(.borderless)
-                .disabled(index <= 0)
+                    layerIconButton("arrow.down", active: false, disabled: index <= 0, help: "Move Layer Down") {
+                        store.moveLayer(id: layer.id, offset: -1)
+                    }
 
-                Button(role: .destructive) {
-                    store.deleteLayer(id: layer.id, ink: ink)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.caption2)
+                    layerIconButton(
+                        "trash",
+                        active: false,
+                        tint: totalCount > 1 ? Color.red.opacity(0.85) : palette.textMuted.opacity(0.35),
+                        disabled: totalCount <= 1,
+                        help: "Delete Layer"
+                    ) {
+                        store.deleteLayer(id: layer.id, ink: ink)
+                    }
                 }
-                .buttonStyle(.borderless)
-                .disabled(totalCount <= 1)
             }
         }
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isActive ? palette.accent.opacity(0.14) : palette.surfaceElevated.opacity(0.7))
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isActive ? palette.accent.opacity(0.11) : palette.surfaceElevated.opacity(0.75))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(isActive ? palette.accent : palette.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(isActive ? palette.accent.opacity(0.75) : palette.border.opacity(0.8), lineWidth: isActive ? 1.1 : 0.8)
         )
+    }
+
+    private func layerIconButton(
+        _ icon: String,
+        active: Bool,
+        tint: Color? = nil,
+        disabled: Bool = false,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(
+                    disabled
+                        ? palette.textMuted.opacity(0.32)
+                        : (active ? palette.accent : (tint ?? palette.textSecondary))
+                )
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .disabled(disabled)
+        .help(help)
     }
 }

@@ -127,8 +127,8 @@ public struct MatrixGridEntry: Identifiable, Codable, Hashable, Sendable {
         id: UUID = UUID(),
         name: String,
         kind: MatrixBoardKind = .grid,
-        rows: Int = 8,
-        cols: Int = 8,
+        rows: Int = 10,
+        cols: Int = 10,
         offsetX: Double = 0,
         offsetY: Double = 0,
         cells: [[MatrixCell]]? = nil,
@@ -150,5 +150,39 @@ public struct MatrixGridEntry: Identifiable, Codable, Hashable, Sendable {
         self.startCells = startCells
         self.endCell = endCell
         self.inputText = inputText
+    }
+}
+
+public struct MatrixCanvasNote: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var text: String
+    public var fontSize: Double
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+    public var isCollapsed: Bool
+
+    public init(
+        id: UUID = UUID(),
+        title: String = "Note",
+        text: String = "",
+        fontSize: Double = 16,
+        x: Double = 36,
+        y: Double = 28,
+        width: Double = 280,
+        height: Double = 210,
+        isCollapsed: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.text = text
+        self.fontSize = fontSize
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.isCollapsed = isCollapsed
     }
 }

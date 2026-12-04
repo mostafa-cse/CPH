@@ -105,3 +105,60 @@ public struct PolygonMetrics: Sendable {
     public var interiorLattice: Double
     public var orientation: String
 }
+
+public enum GeoShapeKind: String, CaseIterable, Sendable, Identifiable {
+    case triangle
+    case rightTriangle
+    case square
+    case rectangle
+    case pentagon
+    case hexagon
+    case octagon
+
+    public var id: String { rawValue }
+    public var shortTitle: String {
+        switch self {
+        case .triangle: return "Tri"
+        case .rightTriangle: return "Right △"
+        case .square: return "Square"
+        case .rectangle: return "Rect"
+        case .pentagon: return "Penta"
+        case .hexagon: return "Hex"
+        case .octagon: return "Oct"
+        }
+    }
+}
+
+public struct GeoCanvasNote: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var text: String
+    public var fontSize: Double
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+    public var isCollapsed: Bool
+
+    public init(
+        id: UUID = UUID(),
+        title: String = "Note",
+        text: String = "",
+        fontSize: Double = 16,
+        x: Double = 36,
+        y: Double = 28,
+        width: Double = 280,
+        height: Double = 210,
+        isCollapsed: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.text = text
+        self.fontSize = fontSize
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.isCollapsed = isCollapsed
+    }
+}

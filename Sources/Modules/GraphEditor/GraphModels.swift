@@ -39,7 +39,7 @@ public struct GraphNode: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-public enum GraphEdgeStyle: String, Codable, Sendable {
+public enum GraphEdgeStyle: String, Codable, CaseIterable, Sendable {
     case solid, dashed, dotted
 }
 
@@ -95,12 +95,56 @@ public enum GraphLayoutMode: String, CaseIterable, Codable, Sendable, Identifiab
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
+        case .force: return "Organic Force"
+        case .tree: return "Hierarchical Tree"
+        case .dag: return "Topological DAG"
+        case .bipartite: return "Bipartite Columns"
+        case .circular: return "Circular Ring"
+        case .grid: return "Grid Lattice"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
         case .force: return "Force"
         case .tree: return "Tree"
         case .dag: return "DAG"
         case .bipartite: return "Bipartite"
-        case .circular: return "Circle"
+        case .circular: return "Circular"
         case .grid: return "Grid"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .force: return "Physics simulation"
+        case .tree: return "Rooted tree layers"
+        case .dag: return "Dependency hierarchy"
+        case .bipartite: return "Two partitioned sets"
+        case .circular: return "Radial chord ring"
+        case .grid: return "Row-column matrix"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .force: return "sparkles"
+        case .tree: return "arrow.triangle.branch"
+        case .dag: return "point.3.connected.trianglepath.dotted"
+        case .bipartite: return "rectangle.split.2x1"
+        case .circular: return "circle"
+        case .grid: return "square.grid.2x2"
+        }
+    }
+
+    public var accentHex: String {
+        switch self {
+        case .force: return "#60A5FA"
+        case .tree: return "#34D399"
+        case .dag: return "#818CF8"
+        case .bipartite: return "#FBBF24"
+        case .circular: return "#C084FC"
+        case .grid: return "#22D3EE"
         }
     }
 }
@@ -112,6 +156,7 @@ public struct GraphSettings: Codable, Hashable, Sendable {
     public var hasHeader: Bool = false
     public var layout: GraphLayoutMode = .force
     public var treeRootId: String?
+    public var nodeCountPreserved: Int?
 
     public init(
         isDirected: Bool = false,
@@ -119,7 +164,8 @@ public struct GraphSettings: Codable, Hashable, Sendable {
         isZeroIndexed: Bool = false,
         hasHeader: Bool = false,
         layout: GraphLayoutMode = .force,
-        treeRootId: String? = nil
+        treeRootId: String? = nil,
+        nodeCountPreserved: Int? = nil
     ) {
         self.isDirected = isDirected
         self.isWeighted = isWeighted
@@ -127,6 +173,22 @@ public struct GraphSettings: Codable, Hashable, Sendable {
         self.hasHeader = hasHeader
         self.layout = layout
         self.treeRootId = treeRootId
+        self.nodeCountPreserved = nodeCountPreserved
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isDirected, isWeighted, isZeroIndexed, hasHeader, layout, treeRootId, nodeCountPreserved
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isDirected = try c.decodeIfPresent(Bool.self, forKey: .isDirected) ?? false
+        isWeighted = try c.decodeIfPresent(Bool.self, forKey: .isWeighted) ?? false
+        isZeroIndexed = try c.decodeIfPresent(Bool.self, forKey: .isZeroIndexed) ?? false
+        hasHeader = try c.decodeIfPresent(Bool.self, forKey: .hasHeader) ?? false
+        layout = try c.decodeIfPresent(GraphLayoutMode.self, forKey: .layout) ?? .force
+        treeRootId = try c.decodeIfPresent(String.self, forKey: .treeRootId)
+        nodeCountPreserved = try c.decodeIfPresent(Int.self, forKey: .nodeCountPreserved)
     }
 }
 
@@ -194,6 +256,64 @@ public enum GraphAlgorithmKind: String, CaseIterable, Codable, Sendable, Identif
             return true
         default:
             return false
+        }
+    }
+
+    public var isTreeRooted: Bool {
+        switch self {
+        case .treeLCA, .treeSubtreeDP, .treeMISDP: return true
+        default: return false
+        }
+    }
+
+    public var category: String {
+        switch self {
+        case .bfs, .dfs: return "Traversals"
+        case .dijkstra, .bellmanFord: return "Shortest Paths"
+        case .toposort: return "DAG & Order"
+        case .tarjanSCC, .bridgesAndCutVertices: return "Connectivity"
+        case .kruskalMST, .primMST: return "Spanning Trees"
+        case .bipartiteCheck, .maxBipartiteMatching, .eulerianPath: return "Eulerian & Matching"
+        case .treeDiameter, .treeLCA, .treeSubtreeDP, .treeMISDP, .treeCentroid: return "Tree Algorithms & Tree DP"
+        }
+    }
+
+    public var detailDescription: String {
+        switch self {
+        case .bfs:
+            return "Computes unweighted shortest path distances from source. Explores layer-by-layer using FIFO queue."
+        case .dfs:
+            return "Recursive exploration. Classifies tree edges and identifies back edges (cycles) with discovery/exit timestamps."
+        case .dijkstra:
+            return "Greedy shortest paths for weighted graphs. Simulates priority queue relaxations and builds shortest path tree."
+        case .bellmanFord:
+            return "Performs V-1 edge relaxation passes to find shortest paths with negative weights and detects negative cycles."
+        case .toposort:
+            return "Linear ordering of vertices in a DAG using in-degree array. Immediately flags if a directed cycle exists."
+        case .tarjanSCC:
+            return "Finds all maximal strongly connected subgraphs in linear time. Colors each independent component distinctly."
+        case .bridgesAndCutVertices:
+            return "Identifies critical cut edges and articulation vertices whose removal disconnects the graph."
+        case .kruskalMST:
+            return "Sorts edges by weight and uses Disjoint Set Union (DSU) to build the minimum spanning tree without cycles."
+        case .primMST:
+            return "Grows spanning tree from root by picking the minimum cut edge crossing visited to unvisited vertices."
+        case .bipartiteCheck:
+            return "Attempts 2-coloring. Confirms bipartite graph partition (Set A / Set B) or highlights the odd-length cycle conflict."
+        case .maxBipartiteMatching:
+            return "Kuhn's algorithm for Maximum Bipartite Matching. Discovers alternating augmenting paths to match disjoint sets."
+        case .eulerianPath:
+            return "Hierholzer's algorithm tracing an Eulerian trail or circuit visiting every edge exactly once."
+        case .treeDiameter:
+            return "Computes tree diameter using double-BFS/DFS. Highlights the longest simple path and pinpoints tree center(s)."
+        case .treeLCA:
+            return "Binary Lifting preprocessing (2^k ancestors table). Equalizes depths and lifts simultaneously to find LCA."
+        case .treeSubtreeDP:
+            return "Classic postorder bottom-up Tree DP: calculates subtree sizes sz[u] = 1 + Σ sz[v] and node depths."
+        case .treeMISDP:
+            return "Maximum Independent Set on Tree via DP: dp[u][0] (exclude u) and dp[u][1] (include u), then reconstructs optimal set."
+        case .treeCentroid:
+            return "Finds the centroid vertex whose removal splits the tree into subtrees of size ≤ N/2. Foundation of Centroid Decomposition."
         }
     }
 }
@@ -310,6 +430,31 @@ public struct GraphCanvasNote: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+public struct GraphFloatingText: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var text: String
+    public var x: Double
+    public var y: Double
+    public var fontSize: Double
+    public var colorHex: String
+
+    public init(
+        id: UUID = UUID(),
+        text: String = "Double-click to edit",
+        x: Double = 40,
+        y: Double = -130,
+        fontSize: Double = 14,
+        colorHex: String = "#F0EEE9"
+    ) {
+        self.id = id
+        self.text = text
+        self.x = x
+        self.y = y
+        self.fontSize = fontSize
+        self.colorHex = colorHex
+    }
+}
+
 public struct GraphWorkspaceTab: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
     public var name: String
@@ -317,6 +462,7 @@ public struct GraphWorkspaceTab: Identifiable, Codable, Hashable, Sendable {
     public var settings: GraphSettings
     public var data: GraphData
     public var notes: [GraphCanvasNote]
+    public var floatingTexts: [GraphFloatingText]
 
     public init(
         id: UUID = UUID(),
@@ -324,7 +470,8 @@ public struct GraphWorkspaceTab: Identifiable, Codable, Hashable, Sendable {
         inputText: String,
         settings: GraphSettings = GraphSettings(),
         data: GraphData = GraphData(),
-        notes: [GraphCanvasNote] = []
+        notes: [GraphCanvasNote] = [],
+        floatingTexts: [GraphFloatingText] = []
     ) {
         self.id = id
         self.name = name
@@ -332,5 +479,21 @@ public struct GraphWorkspaceTab: Identifiable, Codable, Hashable, Sendable {
         self.settings = settings
         self.data = data
         self.notes = notes
+        self.floatingTexts = floatingTexts
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, inputText, settings, data, notes, floatingTexts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        inputText = try c.decode(String.self, forKey: .inputText)
+        settings = try c.decodeIfPresent(GraphSettings.self, forKey: .settings) ?? GraphSettings()
+        data = try c.decodeIfPresent(GraphData.self, forKey: .data) ?? GraphData()
+        notes = try c.decodeIfPresent([GraphCanvasNote].self, forKey: .notes) ?? []
+        floatingTexts = try c.decodeIfPresent([GraphFloatingText].self, forKey: .floatingTexts) ?? []
     }
 }

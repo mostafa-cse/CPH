@@ -101,4 +101,129 @@ final class GraphEngineTests: XCTestCase {
         let py = GraphExporters.toPythonAdjacencyList(sample.data, settings: sample.settings)
         XCTAssertTrue(py.contains("defaultdict"))
     }
+
+    func testEulerianDisconnectedRejectionAndSafeIndexingToggle() {
+        // Two disjoint triangles: every vertex has even degree, but edges are disconnected -> NO Eulerian trail.
+        let disjoint = GraphParsers.parse(
+            rawText: "1 2\n2 3\n3 1\n4 5\n5 6\n6 4",
+            settings: GraphSettings(isDirected: false)
+        )
+        let euler = GraphAlgorithms.runEulerianPath(disjoint.data, isDirected: false)
+        XCTAssertTrue(euler.last?.title.contains("No Eulerian") ?? false)
+
+        // Toggling an already 0-indexed graph to 0-indexed must NOT create duplicate "0" IDs.
+        let zeroGraph = GraphParsers.parse(rawText: "0 1\n1 2", settings: GraphSettings(isZeroIndexed: true))
+        let stillZero = GraphParsers.toggleIndexing(zeroGraph.data, toZeroIndexed: true)
+        XCTAssertEqual(Set(stillZero.nodes.map(\.id)), Set(["0", "1", "2"]))
+
+        // Store undo/redo, reverseAllEdges, clearGraph, and selection delete
+        let store = GraphEditorStore()
+        store.syncFromText("1 2 5\n2 3 7")
+        XCTAssertEqual(store.currentTab.data.edges.count, 2)
+        store.reverseAllEdges()
+        XCTAssertTrue(store.currentTab.settings.isDirected)
+        XCTAssertEqual(store.currentTab.data.edges.first?.source, "2")
+        XCTAssertEqual(store.currentTab.data.edges.first?.target, "1")
+        XCTAssertTrue(store.canUndo)
+        store.undo()
+        XCTAssertEqual(store.currentTab.data.edges.first?.source, "1")
+        XCTAssertTrue(store.canRedo)
+        store.redo()
+        XCTAssertEqual(store.currentTab.data.edges.first?.source, "2")
+        store.selectedNodeIDs = ["3"]
+        store.deleteSelection()
+        XCTAssertEqual(store.currentTab.data.nodes.count, 2)
+        XCTAssertEqual(store.currentTab.data.edges.count, 1)
+
+        // Double-click canvas addNode(at:), addEdge, node weight/type update, batch edge weight & quick BFS trace
+        let added = store.addNode(at: CGPoint(x: 120, y: 80))
+        XCTAssertEqual(store.currentTab.data.nodes.count, 3)
+        XCTAssertEqual(store.selectedNodeIDs, [added.id])
+        store.updateNode(id: added.id, label: "Root", weight: .some("42"), colorHex: "#10B981")
+        let updatedNode = store.currentTab.data.nodes.first(where: { $0.id == added.id })
+        XCTAssertEqual(updatedNode?.label, "Root")
+        XCTAssertEqual(updatedNode?.nodeType, .string)
+        XCTAssertEqual(updatedNode?.weight, "42")
+        XCTAssertEqual(updatedNode?.colorHex, "#10B981")
+
+        let connected = store.addEdge(source: added.id, target: "1")
+        XCTAssertNotNil(connected)
+        store.selectedEdgeIDs = Set(store.currentTab.data.edges.map(\.id))
+        store.batchUpdateSelectedEdgesWeight("9")
+        XCTAssertTrue(store.currentTab.data.edges.allSatisfy { $0.weight == "9" })
+
+        store.runQuickAlgorithm(.bfs, startNodeID: added.id)
+        XCTAssertEqual(store.selectedAlgorithm, .bfs)
+        XCTAssertFalse(store.algorithmSteps.isEmpty)
+
+        // Ctrl/Cmd/Shift multi-select toggle + batch modification for nodes & edges together
+        store.clearSelection()
+        store.toggleNodeInSelection("1")
+        store.toggleNodeInSelection(added.id)
+        if let firstEdgeID = store.currentTab.data.edges.first?.id {
+            store.toggleEdgeInSelection(firstEdgeID)
+            if let secondEdge = connected?.id, secondEdge != firstEdgeID {
+                store.toggleEdgeInSelection(secondEdge)
+            }
+            XCTAssertEqual(store.selectedNodeIDs, Set(["1", added.id]))
+            XCTAssertTrue(store.allSelectedEdgeIDs.contains(firstEdgeID))
+
+            store.recolorSelectedNodes("#F43F5E")
+            store.batchUpdateSelectedNodesWeight("99")
+            store.batchRecolorSelectedEdges("#10B981")
+            store.batchUpdateSelectedEdgesStyle(.dashed)
+            if store.currentTab.data.edges.first(where: { $0.id == firstEdgeID })?.directed == true {
+                let origSrc = store.currentTab.data.edges.first(where: { $0.id == firstEdgeID })!.source
+                let origDst = store.currentTab.data.edges.first(where: { $0.id == firstEdgeID })!.target
+                store.batchReverseSelectedEdges()
+                let flipped = store.currentTab.data.edges.first(where: { $0.id == firstEdgeID })!
+                XCTAssertEqual(flipped.source, origDst)
+                XCTAssertEqual(flipped.target, origSrc)
+            }
+            XCTAssertEqual(store.currentTab.data.nodes.first(where: { $0.id == "1" })?.colorHex, "#F43F5E")
+            XCTAssertEqual(store.currentTab.data.nodes.first(where: { $0.id == added.id })?.weight, "99")
+            XCTAssertEqual(store.currentTab.data.edges.first(where: { $0.id == firstEdgeID })?.colorHex, "#10B981")
+            XCTAssertEqual(store.currentTab.data.edges.first(where: { $0.id == firstEdgeID })?.style, .dashed)
+
+            store.toggleEdgeInSelection(firstEdgeID)
+            XCTAssertFalse(store.allSelectedEdgeIDs.contains(firstEdgeID))
+        }
+        store.toggleNodeInSelection("1")
+        XCTAssertEqual(store.selectedNodeIDs, Set([added.id]))
+    }
+
+    func testAllLayoutsAndStoreTabsAndIndexingStability() {
+        let store = GraphEditorStore()
+        store.tabs = [GraphWorkspaceTab(name: "Audit", inputText: "", settings: GraphSettings(isDirected: false, isWeighted: false, isZeroIndexed: false))]
+        store.activeTabIndex = 0
+        store.syncFromText("1 2\n2 3\n3 4\n4 1\n1 3")
+        store.setTreeRoot(nodeID: "2")
+        XCTAssertEqual(store.currentTab.settings.treeRootId, "2")
+
+        // All GraphLayoutMode variants produce finite coordinates
+        for mode in GraphLayoutMode.allCases {
+            store.applyLayout(mode)
+            for node in store.currentTab.data.nodes {
+                XCTAssertTrue(node.x.isFinite && node.y.isFinite)
+            }
+        }
+
+        // Switching 1-based -> 0-based -> 1-based remaps treeRootId safely and clears stale selection
+        store.selectedNodeIDs = ["2"]
+        store.toggleIndexing(toZeroIndexed: true)
+        XCTAssertTrue(store.currentTab.settings.isZeroIndexed)
+        XCTAssertEqual(store.currentTab.settings.treeRootId, "1")
+        XCTAssertTrue(store.selectedNodeIDs.isEmpty)
+        store.toggleIndexing(toZeroIndexed: false)
+        XCTAssertFalse(store.currentTab.settings.isZeroIndexed)
+        XCTAssertEqual(store.currentTab.settings.treeRootId, "2")
+
+        // Custom node count adds isolated nodes cleanly
+        store.setCustomNodeCount(6)
+        XCTAssertEqual(store.currentTab.data.nodes.count, 6)
+
+        // Algorithm run + clearAlgorithm guard
+        store.runQuickAlgorithm(.dfs, startNodeID: "1")
+        XCTAssertFalse(store.algorithmSteps.isEmpty)
+    }
 }

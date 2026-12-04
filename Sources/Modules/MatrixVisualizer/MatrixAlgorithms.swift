@@ -165,30 +165,112 @@ public enum MatrixAlgorithms {
         return next
     }
 
+    public static func formatBatchInput(
+        _ item: MatrixGridEntry,
+        mode: MatrixInputMode,
+        isOneIndexed: Bool,
+        isReversed: Bool,
+        existingInput: String? = nil
+    ) -> String {
+        let existingText = existingInput ?? item.inputText
+        let existingLines = existingText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let existingTokens = existingLines.map { $0.split { $0.isWhitespace || $0 == "," || $0 == ";" }.map(String.init) }
+        let existingFirstLen = existingTokens.first?.count ?? 0
+        let existingLooksLikeCoords = (existingFirstLen == 2 || existingFirstLen == 3) &&
+            existingTokens.allSatisfy { $0.count == existingFirstLen && Int($0[0]) != nil && Int($0[1]) != nil }
+        let looksLikeMatrix = !existingLines.isEmpty && (
+            (existingFirstLen >= 4 && existingTokens.allSatisfy { $0.count == existingFirstLen }) ||
+            (existingFirstLen >= 2 && existingTokens.allSatisfy { $0.count == existingFirstLen } && !existingLooksLikeCoords) ||
+            (existingTokens.count >= 2 && existingFirstLen == 2 && existingTokens.dropFirst().allSatisfy { $0.count >= 4 }) ||
+            existingTokens.allSatisfy { $0.count == 1 && $0[0].count >= 2 && $0[0].contains(where: { !"0123456789-".contains($0) }) }
+        )
+
+        var nonDefaultCount = 0
+        for r in 0..<item.rows {
+            for c in 0..<item.cols {
+                let cell = item.cells[r][c]
+                let v = cell.val.trimmingCharacters(in: .whitespacesAndNewlines)
+                if cell.isWall || (v != "0" && v != "." && !v.isEmpty) {
+                    nonDefaultCount += 1
+                }
+            }
+        }
+        guard nonDefaultCount > 0 else { return "" }
+
+        let totalCells = item.rows * item.cols
+        let useMatrixFormat = mode == .matrix || looksLikeMatrix || (item.cols >= 4 && nonDefaultCount > max(4, totalCells / 2))
+
+        if useMatrixFormat {
+            var lines: [String] = []
+            for r in 0..<item.rows {
+                lines.append(item.cells[r].map { $0.isWall ? "#" : $0.val }.joined(separator: " "))
+            }
+            return lines.joined(separator: "\n")
+        } else {
+            var lines: [String] = []
+            for r in 0..<item.rows {
+                for c in 0..<item.cols {
+                    let cell = item.cells[r][c]
+                    let v = cell.val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if cell.isWall || (v != "0" && v != "." && !v.isEmpty) {
+                        let baseR = isReversed ? (item.rows - 1 - r) : r
+                        let baseC = isReversed ? (item.cols - 1 - c) : c
+                        let dispR = isOneIndexed ? baseR + 1 : baseR
+                        let dispC = isOneIndexed ? baseC + 1 : baseC
+                        lines.append("\(dispR) \(dispC) \(cell.isWall ? "#" : v)")
+                    }
+                }
+            }
+            return lines.joined(separator: "\n")
+        }
+    }
+
     public static func serializeMatrixIO(_ item: MatrixGridEntry) -> String {
         var lines = ["\(item.rows) \(item.cols)"]
         for r in 0..<item.rows {
-            lines.append(item.cells[r].map(\.val).joined(separator: " "))
+            lines.append(item.cells[r].map { $0.isWall ? "#" : $0.val }.joined(separator: " "))
         }
         return lines.joined(separator: "\n")
     }
 
     public static func exportCpp(_ item: MatrixGridEntry) -> String {
-        let allInt = item.cells.allSatisfy { row in row.allSatisfy { CPBigInt(parsing: $0.val) != nil } }
+        let allInt = item.cells.allSatisfy { row in
+            row.allSatisfy { !$0.isWall && CPBigInt(parsing: $0.val.trimmingCharacters(in: .whitespacesAndNewlines)) != nil }
+        }
         if allInt {
             var out = ["vector<vector<long long>> grid = {"]
             for r in 0..<item.rows {
-                out.append("    {\(item.cells[r].map(\.val).joined(separator: ", "))},")
+                out.append("    {\(item.cells[r].map { $0.val.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: ", "))},")
             }
             out.append("};")
             return out.joined(separator: "\n")
         } else {
-            var out = ["vector<string> grid = {"]
-            for r in 0..<item.rows {
-                out.append("    \"\(item.cells[r].map(\.val).joined())\",")
+            let allSingleChar = item.cells.allSatisfy { row in
+                row.allSatisfy { ($0.isWall ? "#" : ($0.val.isEmpty ? "." : $0.val)).count == 1 }
             }
-            out.append("};")
-            return out.joined(separator: "\n")
+            if allSingleChar {
+                var out = ["vector<string> grid = {"]
+                for r in 0..<item.rows {
+                    let line = item.cells[r].map { $0.isWall ? "#" : ($0.val.isEmpty ? "." : $0.val) }.joined()
+                    out.append("    \"\(line)\",")
+                }
+                out.append("};")
+                return out.joined(separator: "\n")
+            } else {
+                var out = ["vector<vector<string>> grid = {"]
+                for r in 0..<item.rows {
+                    let rowItems = item.cells[r].map {
+                        let s = ($0.isWall ? "#" : $0.val).replacingOccurrences(of: "\"", with: "\\\"")
+                        return "\"\(s)\""
+                    }.joined(separator: ", ")
+                    out.append("    {\(rowItems)},")
+                }
+                out.append("};")
+                return out.joined(separator: "\n")
+            }
         }
     }
 
@@ -201,6 +283,7 @@ public enum MatrixAlgorithms {
     ) -> SubmatrixStats {
         guard !selected.isEmpty else { return .empty }
         var area = 0
+        var numericCount = 0
         var intSum = CPBigInt.zero
         var floatSum = 0.0
         var allInts = true
@@ -213,9 +296,12 @@ public enum MatrixAlgorithms {
 
         for coord in selected {
             guard coord.r >= 0, coord.r < item.rows, coord.c >= 0, coord.c < item.cols else { continue }
-            let raw = item.cells[coord.r][coord.c].val.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cell = item.cells[coord.r][coord.c]
             area += 1
+            if cell.isWall || cell.val == "#" { continue }
+            let raw = cell.val.trimmingCharacters(in: .whitespacesAndNewlines)
             if let bi = CPBigInt(parsing: raw) {
+                numericCount += 1
                 intSum = intSum + bi
                 xorAcc = xorAcc ^ bi
                 gcdAcc = gcdAcc.isZero ? bi.magnitude : CPBigInt.gcd(gcdAcc, bi)
@@ -226,18 +312,33 @@ public enum MatrixAlgorithms {
                 minVal = minVal.map { min($0, d) } ?? d
                 maxVal = maxVal.map { max($0, d) } ?? d
             } else if let d = Double(raw) {
+                numericCount += 1
                 allInts = false
                 floatSum += d
                 minVal = minVal.map { min($0, d) } ?? d
                 maxVal = maxVal.map { max($0, d) } ?? d
+            } else {
+                allInts = false
             }
         }
 
         guard area > 0 else { return .empty }
+        guard numericCount > 0 else {
+            return SubmatrixStats(
+                rangeText: rangeText,
+                area: area,
+                sumText: "-",
+                minText: "-",
+                maxText: "-",
+                avgText: "-",
+                xorText: "-",
+                gcdText: "-"
+            )
+        }
         let sumText = allInts ? intSum.description : String(format: "%.4g", floatSum)
         let minT = allInts ? (minBig?.description ?? "-") : (minVal.map { String(format: "%.4g", $0) } ?? "-")
         let maxT = allInts ? (maxBig?.description ?? "-") : (maxVal.map { String(format: "%.4g", $0) } ?? "-")
-        let avgVal = (allInts ? (Double(intSum.description) ?? floatSum) : floatSum) / Double(area)
+        let avgVal = (allInts ? (Double(intSum.description) ?? floatSum) : floatSum) / Double(numericCount)
         let avgT = String(format: "%.2f", avgVal)
 
         return SubmatrixStats(
@@ -280,7 +381,7 @@ public enum MatrixAlgorithms {
                 let left = c > 0 ? numericValue(item.cells[r][c - 1].val) : 0
                 let diag = (r > 0 && c > 0) ? numericValue(item.cells[r - 1][c - 1].val) : 0
                 let d = a - top - left + diag
-                vals[r][c] = d.truncatingRemainder(dividingBy: 1) == 0 ? String(Int64(d)) : String(format: "%.2g", d)
+                vals[r][c] = CPNumberFormat.format(d, precision: "%.2g")
             }
         }
         return MatrixAlgoOverlay(kind: .diffArray, values: vals, summaryText: "2D Difference Array")
@@ -289,8 +390,13 @@ public enum MatrixAlgorithms {
     public static func applyRangeDelta(_ item: MatrixGridEntry, coords: [GridCoord], delta: Int) -> MatrixGridEntry {
         var next = item
         for p in coords where p.r >= 0 && p.r < next.rows && p.c >= 0 && p.c < next.cols {
-            let cur = Int64(numericValue(next.cells[p.r][p.c].val))
-            next.cells[p.r][p.c].val = String(cur + Int64(delta))
+            let raw = next.cells[p.r][p.c].val
+            if let bi = CPBigInt(parsing: raw) {
+                next.cells[p.r][p.c].val = (bi + CPBigInt(delta)).description
+            } else {
+                let updated = numericValue(raw) + Double(delta)
+                next.cells[p.r][p.c].val = CPNumberFormat.format(updated, precision: "%.3g")
+            }
         }
         return next
     }
@@ -329,7 +435,7 @@ public enum MatrixAlgorithms {
                 sel.append(GridCoord(r, c))
             }
         }
-        let sumStr = bestSum.truncatingRemainder(dividingBy: 1) == 0 ? String(Int64(bestSum)) : String(format: "%.2f", bestSum)
+        let sumStr = CPNumberFormat.format(bestSum, precision: "%.2f")
         let overlay = MatrixAlgoOverlay(
             kind: .kadane,
             values: Array(repeating: Array(repeating: nil, count: C), count: R),
@@ -427,9 +533,9 @@ public enum MatrixAlgorithms {
             }
             path.reverse()
         }
-        let vals = dist.map { row in row.map { $0.isFinite ? ($0.truncatingRemainder(dividingBy: 1) == 0 ? String(Int64($0)) : String(format: "%.2g", $0)) : nil } }
+        let vals = dist.map { row in row.map { $0.isFinite ? CPNumberFormat.format($0, precision: "%.2g") : nil } }
         let ans = targetInBounds ? dist[target.r][target.c] : .infinity
-        return MatrixAlgoOverlay(kind: .dijkstra, values: vals, path: path, summaryText: "\(dirMode.rawValue)-Dir Dijkstra: Cost = \(ans.isFinite ? String(ans) : "Unreachable")")
+        return MatrixAlgoOverlay(kind: .dijkstra, values: vals, path: path, summaryText: "\(dirMode.rawValue)-Dir Dijkstra: Cost = \(ans.isFinite ? CPNumberFormat.format(ans, precision: "%.4g") : "Unreachable")")
     }
 
     public static func runComponents(_ item: MatrixGridEntry, dirMode: MatrixDirMode) -> MatrixAlgoOverlay {
@@ -492,8 +598,8 @@ public enum MatrixAlgorithms {
             }
             path.reverse()
         }
-        let vals = dp.map { row in row.map { $0.isFinite ? String(Int64($0)) : nil } }
-        return MatrixAlgoOverlay(kind: .dpMinPath, values: vals, path: path, summaryText: "DP Min Path Sum = \(ans.isFinite ? String(Int64(ans)) : "Blocked")")
+        let vals = dp.map { row in row.map { $0.isFinite ? CPNumberFormat.format($0, precision: "%.3g") : nil } }
+        return MatrixAlgoOverlay(kind: .dpMinPath, values: vals, path: path, summaryText: "DP Min Path Sum = \(ans.isFinite ? CPNumberFormat.format(ans, precision: "%.4g") : "Blocked")")
     }
 
     public static func runDPWays(_ item: MatrixGridEntry) -> MatrixAlgoOverlay {

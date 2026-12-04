@@ -210,7 +210,8 @@ public enum ChessSolvers {
 
         let nr = max(1, min(30, rowsTokens.count))
         let nc = max(1, min(30, maxCols))
-        var out = ChessBoardEntry(id: template.id, name: template.name, rows: nr, cols: nc, offsetX: template.offsetX, offsetY: template.offsetY, inputText: rankField)
+        let preservedInput = template.inputText.isEmpty ? rankField : template.inputText
+        var out = ChessBoardEntry(id: template.id, name: template.name, rows: nr, cols: nc, offsetX: template.offsetX, offsetY: template.offsetY, inputText: preservedInput)
         for r in 0..<nr {
             for c in 0..<min(nc, rowsTokens[r].count) {
                 out.squares[r][c].piece = piece(from: rowsTokens[r][c])
@@ -495,16 +496,24 @@ public enum ChessSolvers {
         visited[cur.r][cur.c] = 1
         var moves = [cur]
 
+        let centerR = Double(N - 1) * 0.5
+        let centerC = Double(M - 1) * 0.5
+
         for step in 2...max(2, traversable) {
             if traversable < 2 { break }
             var bestDeg = Int.max
+            var bestCenterDistSq = -1.0
             var nextSq: GridCoord?
             for (dr, dc) in knightDirs {
                 let nr = cur.r + dr, nc = cur.c + dc
                 if nr >= 0 && nr < N && nc >= 0 && nc < M && visited[nr][nc] == 0 {
                     let d = degree(nr, nc)
-                    if d < bestDeg {
+                    let drC = Double(nr) - centerR
+                    let dcC = Double(nc) - centerC
+                    let centerDistSq = drC * drC + dcC * dcC
+                    if d < bestDeg || (d == bestDeg && centerDistSq > bestCenterDistSq) {
                         bestDeg = d
+                        bestCenterDistSq = centerDistSq
                         nextSq = GridCoord(nr, nc)
                     }
                 }

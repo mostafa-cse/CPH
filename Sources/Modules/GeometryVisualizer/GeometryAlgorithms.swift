@@ -21,7 +21,15 @@ public enum GeometryAlgorithms {
         var pts: [GeoPoint] = []
         var segs: [GeoSegment] = []
         var circles: [GeoCircle] = []
-        var idx = 0
+
+        func addOrGetPoint(x: Double, y: Double, preferredLabel: String? = nil) -> GeoPoint {
+            if let existing = pts.first(where: { abs($0.x - x) < 1e-6 && abs($0.y - y) < 1e-6 }) {
+                return existing
+            }
+            let pt = GeoPoint(x: x, y: y, label: preferredLabel ?? alphabetLabel(for: pts.count))
+            pts.append(pt)
+            return pt
+        }
 
         for (lineIdx, line) in lines.enumerated() {
             let toks = line.split { $0.isWhitespace || $0 == "," }.map(String.init)
@@ -29,21 +37,93 @@ public enum GeometryAlgorithms {
                 continue // Optional N count header
             }
             if toks.count >= 4 && (toks[0].lowercased() == "c" || toks[0].lowercased() == "circle"),
-               let cx = Double(toks[1]), let cy = Double(toks[2]), let r = Double(toks[3]) {
+               let cx = Double(toks[1]), let cy = Double(toks[2]), let r = Double(toks[3]), r > 0 {
                 circles.append(GeoCircle(cx: cx, cy: cy, r: r))
             } else if toks.count == 4,
                       let x1 = Double(toks[0]), let y1 = Double(toks[1]),
                       let x2 = Double(toks[2]), let y2 = Double(toks[3]) {
-                let p1 = GeoPoint(x: x1, y: y1, label: alphabetLabel(for: idx)); idx += 1
-                let p2 = GeoPoint(x: x2, y: y2, label: alphabetLabel(for: idx)); idx += 1
+                let p1 = addOrGetPoint(x: x1, y: y1)
+                let p2 = addOrGetPoint(x: x2, y: y2)
                 segs.append(GeoSegment(p1: p1, p2: p2))
+            } else if toks.count == 3,
+                      let cx = Double(toks[0]), let cy = Double(toks[1]), let r = Double(toks[2]), r > 0 {
+                circles.append(GeoCircle(cx: cx, cy: cy, r: r))
             } else if toks.count >= 2, let x = Double(toks[0]), let y = Double(toks[1]) {
-                let lbl = toks.count >= 3 ? toks[2] : alphabetLabel(for: idx)
-                pts.append(GeoPoint(x: x, y: y, label: lbl))
-                idx += 1
+                let lbl = (toks.count >= 3 && Double(toks[2]) == nil) ? toks[2] : nil
+                _ = addOrGetPoint(x: x, y: y, preferredLabel: lbl)
             }
         }
         return (pts, segs, circles)
+    }
+
+    public static func generateShape(
+        _ kind: GeoShapeKind,
+        cx: Double,
+        cy: Double,
+        size: Double,
+        snapInteger: Bool,
+        startLabelIndex: Int,
+        colorHex: String
+    ) -> (points: [GeoPoint], segments: [GeoSegment]) {
+        let s = max(1.0, abs(size))
+        func snap(_ v: Double) -> Double {
+            snapInteger ? v.rounded() : (v * 100).rounded() / 100
+        }
+
+        let coords: [(Double, Double)]
+        switch kind {
+        case .triangle:
+            let r = s
+            coords = (0..<3).map { i in
+                let ang = Double.pi * 0.5 + Double(i) * (2.0 * Double.pi / 3.0)
+                return (snap(cx + r * cos(ang)), snap(cy + r * sin(ang)))
+            }
+        case .rightTriangle:
+            let half = (s * 0.5).rounded()
+            let sx = snap(cx - half), sy = snap(cy - half)
+            coords = [(sx, sy), (snap(sx + s), sy), (sx, snap(sy + s))]
+        case .square:
+            let half = s * 0.5
+            coords = [
+                (snap(cx - half), snap(cy - half)),
+                (snap(cx + half), snap(cy - half)),
+                (snap(cx + half), snap(cy + half)),
+                (snap(cx - half), snap(cy + half))
+            ]
+        case .rectangle:
+            let hw = max(1.0, s), hh = max(1.0, s * 0.6)
+            coords = [
+                (snap(cx - hw), snap(cy - hh)),
+                (snap(cx + hw), snap(cy - hh)),
+                (snap(cx + hw), snap(cy + hh)),
+                (snap(cx - hw), snap(cy + hh))
+            ]
+        case .pentagon:
+            coords = (0..<5).map { i in
+                let ang = Double.pi * 0.5 + Double(i) * (2.0 * Double.pi / 5.0)
+                return (snap(cx + s * cos(ang)), snap(cy + s * sin(ang)))
+            }
+        case .hexagon:
+            coords = (0..<6).map { i in
+                let ang = Double(i) * (2.0 * Double.pi / 6.0)
+                return (snap(cx + s * cos(ang)), snap(cy + s * sin(ang)))
+            }
+        case .octagon:
+            coords = (0..<8).map { i in
+                let ang = Double.pi / 8.0 + Double(i) * (2.0 * Double.pi / 8.0)
+                return (snap(cx + s * cos(ang)), snap(cy + s * sin(ang)))
+            }
+        }
+
+        let pts = coords.enumerated().map { idx, xy in
+            GeoPoint(x: xy.0, y: xy.1, label: alphabetLabel(for: startLabelIndex + idx), colorHex: colorHex)
+        }
+        var segs: [GeoSegment] = []
+        for i in pts.indices {
+            let j = (i + 1) % pts.count
+            segs.append(GeoSegment(p1: pts[i], p2: pts[j], colorHex: colorHex))
+        }
+        return (pts, segs)
     }
 
     public static func serializeInput(points: [GeoPoint], segments: [GeoSegment], circles: [GeoCircle]) -> String {
@@ -64,8 +144,7 @@ public enum GeometryAlgorithms {
     }
 
     public static func formatNum(_ v: Double) -> String {
-        if abs(v - v.rounded()) < 1e-9 { return String(Int64(v.rounded())) }
-        return String(format: "%.3g", v)
+        CPNumberFormat.format(v, precision: "%.3g")
     }
 
     // MARK: - Polygon Metrics & Pick's Theorem
@@ -92,7 +171,11 @@ public enum GeometryAlgorithms {
             let j = (i + 1) % n
             signedArea2 += pts[i].x * pts[j].y - pts[j].x * pts[i].y
             perimeter += hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y)
-            boundary += gcdInt(Int((abs(pts[j].x - pts[i].x)).rounded()), Int((abs(pts[j].y - pts[i].y)).rounded()))
+            let dx = abs(pts[j].x - pts[i].x).rounded()
+            let dy = abs(pts[j].y - pts[i].y).rounded()
+            if dx < 1e15 && dy < 1e15 {
+                boundary += gcdInt(Int(dx), Int(dy))
+            }
         }
         let area = abs(signedArea2) * 0.5
         let orientation: String
@@ -105,6 +188,69 @@ public enum GeometryAlgorithms {
         }
         let interior = area - Double(boundary) * 0.5 + 1.0
         return PolygonMetrics(area: area, perimeter: perimeter, boundaryLattice: boundary, interiorLattice: interior, orientation: orientation)
+    }
+
+    public struct DistanceMetricStats: Sendable {
+        public var minManhattan: Double
+        public var maxManhattan: Double
+        public var sumManhattan: Double
+        public var minChebyshev: Double
+        public var maxChebyshev: Double
+        public var sumChebyshev: Double
+    }
+
+    /// Computes exact pairwise min, max, and sum of Manhattan (L1) and Chebyshev (L∞) distances across all pairs i < j.
+    public static func computeDistanceStats(_ pts: [GeoPoint]) -> DistanceMetricStats? {
+        let n = pts.count
+        guard n >= 2 else { return nil }
+
+        func sum1D(_ values: [Double]) -> Double {
+            let sorted = values.sorted()
+            var total = 0.0
+            for i in 0..<sorted.count {
+                total += sorted[i] * Double(2 * i - sorted.count + 1)
+            }
+            return total
+        }
+
+        let xs = pts.map(\.x)
+        let ys = pts.map(\.y)
+        let us = pts.map { $0.x + $0.y }
+        let vs = pts.map { $0.x - $0.y }
+
+        let sumMan = sum1D(xs) + sum1D(ys)
+        let sumCheb = (sum1D(us) + sum1D(vs)) * 0.5
+
+        let maxMan = max((us.max() ?? 0) - (us.min() ?? 0), (vs.max() ?? 0) - (vs.min() ?? 0))
+        let maxCheb = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
+
+        let sortedX = pts.sorted { $0.x != $1.x ? $0.x < $1.x : $0.y < $1.y }
+        var minMan = Double.infinity
+        var minCheb = Double.infinity
+        for i in 0..<n {
+            for j in (i + 1)..<n {
+                let dx = sortedX[j].x - sortedX[i].x
+                if dx >= minMan && dx >= minCheb { break }
+                let dy = abs(sortedX[j].y - sortedX[i].y)
+                minMan = min(minMan, dx + dy)
+                minCheb = min(minCheb, max(dx, dy))
+            }
+        }
+
+        return DistanceMetricStats(
+            minManhattan: minMan.isFinite ? minMan : 0,
+            maxManhattan: maxMan,
+            sumManhattan: sumMan,
+            minChebyshev: minCheb.isFinite ? minCheb : 0,
+            maxChebyshev: maxCheb,
+            sumChebyshev: sumCheb
+        )
+    }
+
+    /// Computes exact pairwise sums of Manhattan (L1) and Chebyshev (L∞) distances across all pairs i < j in O(n log n).
+    public static func computePairwiseDistanceSums(_ pts: [GeoPoint]) -> (manhattan: Double, chebyshev: Double) {
+        guard let stats = computeDistanceStats(pts) else { return (0, 0) }
+        return (stats.sumManhattan, stats.sumChebyshev)
     }
 
     // MARK: - Andrew's Monotone Chain Convex Hull
@@ -284,8 +430,13 @@ public enum GeometryAlgorithms {
                         hits.append(GeoIntersectionHit(x: A.x + t * rx, y: A.y + t * ry, pairLabel: "\(A.label)\(B.label) ∩ \(C.label)\(D.label)"))
                     }
                 } else if abs(cross2(qpx, qpy, rx, ry)) < 1e-9 {
-                    for pt in [C, D] where onSeg(A.x, A.y, B.x, B.y, pt.x, pt.y) {
-                        hits.append(GeoIntersectionHit(x: pt.x, y: pt.y, pairLabel: "\(A.label)\(B.label) ∩ \(C.label)\(D.label)"))
+                    let candidates = [C, D].filter { onSeg(A.x, A.y, B.x, B.y, $0.x, $0.y) }
+                        + [A, B].filter { onSeg(C.x, C.y, D.x, D.y, $0.x, $0.y) }
+                    for pt in candidates {
+                        let duplicate = hits.contains { abs($0.x - pt.x) < 1e-6 && abs($0.y - pt.y) < 1e-6 }
+                        if !duplicate {
+                            hits.append(GeoIntersectionHit(x: pt.x, y: pt.y, pairLabel: "\(A.label)\(B.label) ∩ \(C.label)\(D.label)"))
+                        }
                     }
                 }
             }

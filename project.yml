@@ -30,6 +30,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "2"
         SUPPORTS_MACCATALYST: "NO"
         GENERATE_INFOPLIST_FILE: "NO"
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Sources/App/CPH.entitlements
         LD_RUNPATH_SEARCH_PATHS:
           - "@executable_path/Frameworks"
           - "@executable_path/../Frameworks"

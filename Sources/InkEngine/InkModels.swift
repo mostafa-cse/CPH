@@ -447,7 +447,6 @@ public final class InkController {
 
     /// Transient laser trails per scope (fading out over ~1.05s).
     public var laserTrailsByScope: [String: [LaserTrail]] = [:]
-    public var hoverLocation: CGPoint?
 
     private var undoStacks: [String: [[InkStroke]]] = [:]
     private var redoStacks: [String: [[InkStroke]]] = [:]
@@ -455,6 +454,7 @@ public final class InkController {
     public let laserLifetime: TimeInterval = 1.05
     private let store: WorkspaceStore?
     private let storageKey = "ink_annotations_v1"
+    private var pendingSaveTask: Task<Void, Never>?
 
     private struct InkSnapshot: Codable {
         var strokesByScope: [String: [InkStroke]]
@@ -467,8 +467,24 @@ public final class InkController {
     }
 
     public func save() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
         guard let store else { return }
-        store.saveCodable(InkSnapshot(strokesByScope: strokesByScope, tapesByScope: tapesByScope), key: storageKey)
+        let snapshot = InkSnapshot(strokesByScope: strokesByScope, tapesByScope: tapesByScope)
+        store.saveCodable(snapshot, key: storageKey)
+    }
+
+    /// Debounced background persistence so rapid drawing/erasing never blocks 120Hz ink frames.
+    public func scheduleSave() {
+        guard let store else { return }
+        let snapshot = InkSnapshot(strokesByScope: strokesByScope, tapesByScope: tapesByScope)
+        let key = storageKey
+        pendingSaveTask?.cancel()
+        pendingSaveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            store.saveCodable(snapshot, key: key)
+        }
     }
 
     public func load() {
@@ -519,42 +535,68 @@ public final class InkController {
         redoStacks[scope] = []
     }
 
-    public func addStroke(_ stroke: InkStroke, scope: String) {
+    public func addStroke(_ stroke: InkStroke, scope: String, immediateSave: Bool = true) {
         pushHistory(scope: scope)
         strokesByScope[scope, default: []].append(stroke)
-        save()
+        if immediateSave {
+            save()
+        } else {
+            scheduleSave()
+        }
     }
 
-    public func eraseAt(worldPoint: CGPoint, radius: Double, scope: String) {
-        // Erase any active-recall tape strip intersecting the eraser radius.
+    @discardableResult
+    public func eraseAt(
+        worldPoint: CGPoint,
+        radius: Double,
+        scope: String,
+        hiddenLayerIDs: Set<UUID> = [],
+        lockedLayerIDs: Set<UUID> = [],
+        recordHistory: Bool = true,
+        autoSave: Bool = true
+    ) -> Bool {
+        func isProtected(_ layerId: UUID?) -> Bool {
+            guard let lid = layerId else { return false }
+            return hiddenLayerIDs.contains(lid) || lockedLayerIDs.contains(lid)
+        }
+
+        var didModify = false
+
+        // Erase any unlocked/visible active-recall tape strip intersecting the eraser radius.
         if var tapes = tapesByScope[scope], !tapes.isEmpty {
             let beforeTapes = tapes.count
-            tapes.removeAll { $0.rect.insetBy(dx: -radius, dy: -radius).contains(worldPoint) }
+            tapes.removeAll { tape in
+                !isProtected(tape.layerId) && tape.rect.insetBy(dx: -radius, dy: -radius).contains(worldPoint)
+            }
             if tapes.count != beforeTapes {
                 tapesByScope[scope] = tapes
-                save()
+                didModify = true
             }
         }
 
-        guard let list = strokesByScope[scope], !list.isEmpty else { return }
+        guard let list = strokesByScope[scope], !list.isEmpty else {
+            if didModify && autoSave { save() }
+            return didModify
+        }
         let wx = Double(worldPoint.x)
         let wy = Double(worldPoint.y)
         if eraserMode == .stroke {
             let beforeCount = list.count
-            let remaining = list.filter {
-                !InkGeometry.doesCircleIntersectStroke(cx: wx, cy: wy, radius: radius, stroke: $0)
+            let remaining = list.filter { stroke in
+                if isProtected(stroke.layerId) { return true }
+                return !InkGeometry.doesCircleIntersectStroke(cx: wx, cy: wy, radius: radius, stroke: stroke)
             }
             if remaining.count != beforeCount {
-                pushHistory(scope: scope)
+                if recordHistory { pushHistory(scope: scope) }
                 strokesByScope[scope] = remaining
-                save()
+                didModify = true
             }
         } else {
             // Partial eraser splits strokes into surviving sub-segments outside radius.
             var modified = false
             var output: [InkStroke] = []
             for stroke in list {
-                if !InkGeometry.doesCircleIntersectStroke(cx: wx, cy: wy, radius: radius, stroke: stroke) {
+                if isProtected(stroke.layerId) || !InkGeometry.doesCircleIntersectStroke(cx: wx, cy: wy, radius: radius, stroke: stroke) {
                     output.append(stroke)
                     continue
                 }
@@ -585,11 +627,13 @@ public final class InkController {
                 }
             }
             if modified {
-                pushHistory(scope: scope)
+                if recordHistory { pushHistory(scope: scope) }
                 strokesByScope[scope] = output
-                save()
+                didModify = true
             }
         }
+        if didModify && autoSave { save() }
+        return didModify
     }
 
     public func addTape(_ tape: TapeStrip, scope: String) {
@@ -609,6 +653,23 @@ public final class InkController {
         save()
     }
 
+    public func setAllTapesRevealed(_ revealed: Bool, scope: String) {
+        guard var tapes = tapesByScope[scope], !tapes.isEmpty else { return }
+        for i in tapes.indices {
+            tapes[i].isRevealed = revealed
+        }
+        tapesByScope[scope] = tapes
+        save()
+    }
+
+    public func canUndo(scope: String) -> Bool {
+        !(undoStacks[scope]?.isEmpty ?? true)
+    }
+
+    public func canRedo(scope: String) -> Bool {
+        !(redoStacks[scope]?.isEmpty ?? true)
+    }
+
     public func undo(scope: String) {
         guard var undo = undoStacks[scope], let prev = undo.popLast() else { return }
         undoStacks[scope] = undo
@@ -616,6 +677,7 @@ public final class InkController {
         redo.append(strokesByScope[scope] ?? [])
         redoStacks[scope] = redo
         strokesByScope[scope] = prev
+        selectedStrokeIDs.removeAll()
         save()
     }
 
@@ -626,6 +688,34 @@ public final class InkController {
         undo.append(strokesByScope[scope] ?? [])
         undoStacks[scope] = undo
         strokesByScope[scope] = next
+        selectedStrokeIDs.removeAll()
+        save()
+    }
+
+    public func duplicateScope(from sourceScope: String, to targetScope: String) {
+        if let srcStrokes = strokesByScope[sourceScope] {
+            strokesByScope[targetScope] = srcStrokes.map { s in
+                var copy = s
+                copy.id = UUID()
+                return copy
+            }
+        }
+        if let srcTapes = tapesByScope[sourceScope] {
+            tapesByScope[targetScope] = srcTapes.map { t in
+                var copy = t
+                copy.id = UUID()
+                return copy
+            }
+        }
+        save()
+    }
+
+    public func removeScope(_ scope: String) {
+        strokesByScope.removeValue(forKey: scope)
+        tapesByScope.removeValue(forKey: scope)
+        undoStacks.removeValue(forKey: scope)
+        redoStacks.removeValue(forKey: scope)
+        laserTrailsByScope.removeValue(forKey: scope)
         save()
     }
 
@@ -639,10 +729,18 @@ public final class InkController {
         save()
     }
 
-    public func selectStrokesInLasso(_ polygon: [CGPoint], scope: String) {
+    public func selectStrokesInLasso(
+        _ polygon: [CGPoint],
+        scope: String,
+        hiddenLayerIDs: Set<UUID> = [],
+        lockedLayerIDs: Set<UUID> = []
+    ) {
         let strokes = strokesByScope[scope] ?? []
         var matched = Set<UUID>()
         for stroke in strokes {
+            if let lid = stroke.layerId, hiddenLayerIDs.contains(lid) || lockedLayerIDs.contains(lid) {
+                continue
+            }
             if stroke.points.contains(where: { InkGeometry.pointInPolygon($0.cgPoint, polygon: polygon) }) {
                 matched.insert(stroke.id)
             }

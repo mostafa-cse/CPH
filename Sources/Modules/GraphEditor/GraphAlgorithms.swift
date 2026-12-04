@@ -62,7 +62,7 @@ public enum GraphAlgorithms {
     }
 
     private static func fmtWeight(_ w: Double) -> String {
-        w.truncatingRemainder(dividingBy: 1) == 0 ? String(Int64(w)) : String(format: "%.2g", w)
+        CPNumberFormat.format(w, precision: "%.2g")
     }
 
     // MARK: - 1. BFS
@@ -253,7 +253,6 @@ public enum GraphAlgorithms {
 
     // MARK: - 4. Bellman-Ford
     public static func runBellmanFord(_ data: GraphData, start: String, isDirected: Bool) -> [GraphAlgorithmStep] {
-        let labels = labelMap(data)
         var dist: [String: Double] = Dictionary(uniqueKeysWithValues: data.nodes.map { ($0.id, .infinity) })
         dist[start] = 0
         var parentEdge: [String: String] = [:]
@@ -552,10 +551,18 @@ public enum GraphAlgorithms {
             ))
         }
 
-        if !steps.isEmpty {
-            steps[steps.count - 1].isFinished = true
-            steps[steps.count - 1].title = "Kruskal MST Complete (Cost = \(fmtWeight(totalCost)))"
+        if steps.isEmpty {
+            return [GraphAlgorithmStep(
+                stepNumber: 1,
+                title: "Kruskal MST Complete (Cost = 0)",
+                description: "No edges to span (\(data.nodes.count) isolated vertices).",
+                visitedNodes: data.nodes.map(\.id),
+                dataStructureView: GraphDataStructureView(name: "MST Cost", items: ["0"]),
+                isFinished: true
+            )]
         }
+        steps[steps.count - 1].isFinished = true
+        steps[steps.count - 1].title = "Kruskal MST Complete (Cost = \(fmtWeight(totalCost)))"
         return steps
     }
 
@@ -787,11 +794,24 @@ public enum GraphAlgorithms {
         }
         trail.reverse()
 
+        if usedEdge.count < data.edges.count {
+            return [GraphAlgorithmStep(
+                stepNumber: 1,
+                title: "No Eulerian Trail",
+                description: "Graph edges are disconnected (\(usedEdge.count)/\(data.edges.count) edges traversed).",
+                visitedNodes: trail,
+                isFinished: true
+            )]
+        }
+
+        var matchedEdgeIds = Set<String>()
         for i in 0..<(max(0, trail.count - 1)) {
             let u = trail[i], v = trail[i + 1]
             if let e = data.edges.first(where: { e in
-                (e.source == u && e.target == v) || (!isDirected && e.source == v && e.target == u)
+                !matchedEdgeIds.contains(e.id) &&
+                ((e.source == u && e.target == v) || (!isDirected && e.source == v && e.target == u))
             }) {
+                matchedEdgeIds.insert(e.id)
                 trailEdges.append(e.id)
             }
         }
@@ -893,9 +913,10 @@ public enum GraphAlgorithms {
         }
         dfs(root, root, 0)
 
-        let leaves = data.nodes.filter { (adj[$0.id]?.count ?? 0) <= 1 && $0.id != root }
-        let qA = leaves.first?.id ?? data.nodes.last!.id
-        let qB = leaves.count >= 2 ? leaves.last!.id : (data.nodes.count >= 2 ? data.nodes[1].id : root)
+        let reachableNodes = data.nodes.filter { depth[$0.id] != nil }
+        let leaves = reachableNodes.filter { (adj[$0.id]?.count ?? 0) <= 1 && $0.id != root }
+        let qA = leaves.first?.id ?? reachableNodes.last?.id ?? root
+        let qB = leaves.count >= 2 ? leaves.last!.id : (reachableNodes.count >= 2 ? reachableNodes[1].id : root)
 
         var u = qA, v = qB
         if (depth[u] ?? 0) < (depth[v] ?? 0) { swap(&u, &v) }
@@ -1037,13 +1058,14 @@ public enum GraphAlgorithms {
             sz[u] = s
         }
         calcSize(data.nodes[0].id)
+        let compSize = sz[data.nodes[0].id] ?? n
 
         var cur = data.nodes[0].id
         var parent: String?
         while true {
             var heavyChild: String?
             for nb in adj[cur] ?? [] where nb.to != parent {
-                if (sz[nb.to] ?? 0) > n / 2 {
+                if (sz[nb.to] ?? 0) > compSize / 2 {
                     heavyChild = nb.to
                     break
                 }
@@ -1059,7 +1081,7 @@ public enum GraphAlgorithms {
         return [GraphAlgorithmStep(
             stepNumber: 1,
             title: "Tree Centroid: \(labels[cur] ?? cur)",
-            description: "All subtrees rooted at \(labels[cur] ?? cur) have size ≤ ⌊\(n)/2⌋ = \(n / 2).",
+            description: "All subtrees rooted at \(labels[cur] ?? cur) have size ≤ ⌊\(compSize)/2⌋ = \(compSize / 2).",
             activeNodes: [cur],
             visitedNodes: data.nodes.map(\.id),
             nodeAnnotations: sz.mapValues { "sz:\($0)" },
