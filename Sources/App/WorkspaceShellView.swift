@@ -146,6 +146,11 @@ public struct WorkspaceShellView: View {
             }
 
             if isTwoRowTopBar {
+                Rectangle()
+                    .fill(palette.border.opacity(0.45))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, 4)
+
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     topBarNotefulToolPill
@@ -391,67 +396,96 @@ public struct WorkspaceShellView: View {
     }
 
     private var topBarNotefulToolPill: some View {
+        let content = inkToolStripContent(
+            includeUndoRedo: true,
+            includePresets: true,
+            orbSize: 27,
+            iconSize: 12.5
+        )
+        .padding(.horizontal, 6)
+        .frame(height: 34)
+
+        return ViewThatFits(in: .horizontal) {
+            content
+                .fixedSize(horizontal: true, vertical: false)
+                .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+            ScrollView(.horizontal, showsIndicators: false) {
+                content
+            }
+            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+        }
+    }
+
+    private func inkToolStripContent(
+        includeUndoRedo: Bool,
+        includePresets: Bool,
+        orbSize: CGFloat = 26,
+        iconSize: CGFloat = 12
+    ) -> some View {
         let scope = activeInkScope
         let sepColor = workspace.themeMode.isDark ? Color.white.opacity(0.11) : palette.border.opacity(0.8)
 
-        let pillContent = HStack(spacing: 2) {
-            // Group 1: Smart History (Undo / Redo — handles Ink + Graph + Matrix edits seamlessly)
-            let canUndoAny = ink.canUndo(scope: scope)
-                || (workspace.activeModule == .graph && graphStore.canUndo)
-                || (workspace.activeModule == .matrix && matrixStore.canUndo)
-                || (workspace.activeModule == .points && pointsStore.canUndo)
-            let canRedoAny = ink.canRedo(scope: scope)
-                || (workspace.activeModule == .graph && graphStore.canRedo)
-                || (workspace.activeModule == .matrix && matrixStore.canRedo)
-                || (workspace.activeModule == .points && pointsStore.canRedo)
+        return HStack(spacing: 2) {
+            if includeUndoRedo {
+                let canUndoAny = ink.canUndo(scope: scope)
+                    || (workspace.activeModule == .graph && graphStore.canUndo)
+                    || (workspace.activeModule == .matrix && matrixStore.canUndo)
+                    || (workspace.activeModule == .points && pointsStore.canUndo)
+                let canRedoAny = ink.canRedo(scope: scope)
+                    || (workspace.activeModule == .graph && graphStore.canRedo)
+                    || (workspace.activeModule == .matrix && matrixStore.canRedo)
+                    || (workspace.activeModule == .points && pointsStore.canRedo)
 
-            Button {
-                if ink.canUndo(scope: scope) {
-                    ink.undo(scope: scope)
-                } else if workspace.activeModule == .graph && graphStore.canUndo {
-                    graphStore.undo()
-                } else if workspace.activeModule == .matrix && matrixStore.canUndo {
-                    matrixStore.undo()
-                } else if workspace.activeModule == .points && pointsStore.canUndo {
-                    pointsStore.undo()
+                Button {
+                    if ink.canUndo(scope: scope) {
+                        ink.undo(scope: scope)
+                    } else if workspace.activeModule == .graph && graphStore.canUndo {
+                        graphStore.undo()
+                    } else if workspace.activeModule == .matrix && matrixStore.canUndo {
+                        matrixStore.undo()
+                    } else if workspace.activeModule == .points && pointsStore.canUndo {
+                        pointsStore.undo()
+                    }
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: orbSize, height: orbSize)
+                        .foregroundStyle(canUndoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
                 }
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 26)
-                    .foregroundStyle(canUndoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
-            }
-            .buttonStyle(.plain)
-            .disabled(!canUndoAny)
-            .help("Undo (⌥⌘Z)")
+                .buttonStyle(.plain)
+                .disabled(!canUndoAny)
+                .help("Undo (⌥⌘Z)")
 
-            Button {
-                if ink.canRedo(scope: scope) {
-                    ink.redo(scope: scope)
-                } else if workspace.activeModule == .graph && graphStore.canRedo {
-                    graphStore.redo()
-                } else if workspace.activeModule == .matrix && matrixStore.canRedo {
-                    matrixStore.redo()
-                } else if workspace.activeModule == .points && pointsStore.canRedo {
-                    pointsStore.redo()
+                Button {
+                    if ink.canRedo(scope: scope) {
+                        ink.redo(scope: scope)
+                    } else if workspace.activeModule == .graph && graphStore.canRedo {
+                        graphStore.redo()
+                    } else if workspace.activeModule == .matrix && matrixStore.canRedo {
+                        matrixStore.redo()
+                    } else if workspace.activeModule == .points && pointsStore.canRedo {
+                        pointsStore.redo()
+                    }
+                } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .frame(width: orbSize, height: orbSize)
+                        .foregroundStyle(canRedoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
                 }
-            } label: {
-                Image(systemName: "arrow.uturn.forward")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 26, height: 26)
-                    .foregroundStyle(canRedoAny ? palette.textPrimary : palette.textMuted.opacity(0.38))
+                .buttonStyle(.plain)
+                .disabled(!canRedoAny)
+                .help("Redo (⇧⌥⌘Z)")
+
+                Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
             }
-            .buttonStyle(.plain)
-            .disabled(!canRedoAny)
-            .help("Redo (⇧⌥⌘Z)")
 
-            Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
-
-            // Group 2: Pointer & Drawing Instruments (Unified Single-Accent Monochrome Chrome)
+            // Pointer & Drawing Instruments
             ProToolOrb(
                 icon: "hand.point.up.left",
                 isSelected: ink.activeTool == .none,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Pan & Select (Esc)"
             ) {
@@ -463,6 +497,8 @@ public struct WorkspaceShellView: View {
                 icon: "pencil.tip",
                 isSelected: ink.activeTool == .fountainPen,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Fountain Pen (⌘⇧P)"
             ) {
@@ -473,6 +509,8 @@ public struct WorkspaceShellView: View {
                 icon: "pencil.line",
                 isSelected: ink.activeTool == .ballpointPen,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Ballpoint Pen"
             ) {
@@ -483,6 +521,8 @@ public struct WorkspaceShellView: View {
                 icon: "pencil",
                 isSelected: ink.activeTool == .pencil,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Graphite Pencil"
             ) {
@@ -493,6 +533,8 @@ public struct WorkspaceShellView: View {
                 icon: "highlighter",
                 isSelected: ink.activeTool == .highlighter,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Highlighter"
             ) {
@@ -503,6 +545,8 @@ public struct WorkspaceShellView: View {
                 icon: "eraser",
                 isSelected: ink.activeTool == .eraser,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Eraser (⌘⇧E)"
             ) {
@@ -511,11 +555,13 @@ public struct WorkspaceShellView: View {
 
             Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
 
-            // Group 3: Selection, Active Recall & Presentation
+            // Selection, Active Recall & Presentation
             ProToolOrb(
                 icon: "lasso",
                 isSelected: ink.activeTool == .lasso,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Lasso Select"
             ) {
@@ -526,6 +572,8 @@ public struct WorkspaceShellView: View {
                 icon: "rectangle.dashed",
                 isSelected: ink.activeTool == .tape,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Active-Recall Tape"
             ) {
@@ -536,6 +584,8 @@ public struct WorkspaceShellView: View {
                 icon: "laser.burst",
                 isSelected: ink.activeTool == .laser,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Laser Pointer (⌘⇧L)"
             ) {
@@ -544,22 +594,34 @@ public struct WorkspaceShellView: View {
 
             Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
 
-            // Group 4: Insert Text Box + iPad Pencil-Only Input Toggle
+            // Insert Text Box
             ProToolOrb(
                 icon: "textbox",
                 isSelected: false,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: "Insert Text / Code Box"
             ) {
                 insertTextBoxForActiveModule()
             }
 
+            if includePresets {
+                Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
+                quickInkPresetCircle(color: .adaptive, size: .fine, badge: "2.4")
+                quickInkPresetCircle(color: .rose, size: .medium, badge: "4.4")
+                quickInkPresetCircle(color: .amber, size: .fine, badge: "2.4")
+            }
+
             #if os(iOS)
+            Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
             ProToolOrb(
                 icon: ink.pencilOnlyDraws ? "applepencil" : "hand.draw",
                 isSelected: ink.pencilOnlyDraws,
                 accentColor: palette.accent,
+                size: orbSize,
+                iconSize: iconSize,
                 theme: workspace.themeMode,
                 help: ink.pencilOnlyDraws
                     ? "Apple Pencil Only (Finger Pans) — Tap to Draw with Finger"
@@ -574,18 +636,43 @@ public struct WorkspaceShellView: View {
             }
             #endif
         }
-        .padding(.horizontal, 6)
-        .frame(height: 34)
+    }
 
-        return ViewThatFits(in: .horizontal) {
-            pillContent
-                .fixedSize(horizontal: true, vertical: false)
-                .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
-            ScrollView(.horizontal, showsIndicators: false) {
-                pillContent
+    private func quickInkPresetCircle(color: InkColorPreset, size: InkSizePreset, badge: String) -> some View {
+        let isMatched = ink.activeTool.isDrawingInstrument && ink.inkColor == color && ink.inkSize == size
+        let fillColor = color.color(for: workspace.themeMode)
+        let labelColor: Color = (color == .adaptive && workspace.themeMode.isDark)
+            ? Color(hex: "#0F172A")
+            : Color.white
+
+        return Button {
+            withAnimation(.snappy(duration: 0.16)) {
+                ink.inkColor = color
+                ink.inkSize = size
+                if !ink.activeTool.isDrawingInstrument {
+                    ink.selectTool(.fountainPen)
+                }
             }
-            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(fillColor.opacity(workspace.themeMode.isDark ? 0.92 : 0.95))
+                    .frame(width: 21, height: 21)
+                Text(badge)
+                    .font(CPHFont.mono(7.5, weight: .bold))
+                    .foregroundStyle(labelColor)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(width: 26, height: 26)
+            .overlay(
+                Circle()
+                    .stroke(isMatched ? palette.accent : palette.border.opacity(0.65), lineWidth: isMatched ? 1.8 : 0.75)
+            )
+            .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .help("\(color.label) · \(size.label) Preset")
     }
 
     private var topBarThemeButton: some View {
@@ -636,20 +723,6 @@ public struct WorkspaceShellView: View {
             withAnimation(.easeOut(duration: 0.12)) { isThemeButtonHovered = hovering }
         }
         .help("Switch Theme (Charcoal / Dark Black / Soft White)")
-    }
-
-    private func quickDrawButton(_ tool: InkToolKind, icon: String, help: String) -> some View {
-        ProToolOrb(
-            icon: icon,
-            isSelected: ink.activeTool == tool,
-            accentColor: palette.accent,
-            size: 26,
-            iconSize: 12,
-            theme: workspace.themeMode,
-            help: help
-        ) {
-            ink.selectTool(tool)
-        }
     }
 
     private func insertTextBoxForActiveModule() {
@@ -711,6 +784,7 @@ public struct WorkspaceShellView: View {
     }
 
     private var fullDisplayCornerHUD: some View {
+        let sepColor = workspace.themeMode.isDark ? Color.white.opacity(0.12) : palette.border.opacity(0.8)
         let hudRow = HStack(spacing: 6) {
             Menu {
                 ForEach(CPHModule.allCases) { mod in
@@ -721,53 +795,73 @@ public struct WorkspaceShellView: View {
                     }
                 }
             } label: {
-                Label(workspace.activeModule.title, systemImage: workspace.activeModule.symbolName)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 5) {
+                    Image(systemName: workspace.activeModule.symbolName)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                    Text(workspace.activeModule.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(palette.surfaceElevated.opacity(0.75), in: Capsule())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
 
-            Divider().frame(height: 14)
+            Rectangle().fill(sepColor).frame(width: 1, height: 15)
 
-            quickDrawButton(.fountainPen, icon: "pencil.tip", help: "Fountain Pen")
-            quickDrawButton(.pencil, icon: "pencil", help: "Pencil")
-            quickDrawButton(.highlighter, icon: "highlighter", help: "Highlighter")
-            quickDrawButton(.eraser, icon: "eraser", help: "Eraser")
-            quickDrawButton(.lasso, icon: "lasso", help: "Ink Lasso")
-            quickDrawButton(.tape, icon: "rectangle.dashed", help: "Tape (Reveal)")
-            quickDrawButton(.laser, icon: "laser.burst", help: "Laser Pointer")
+            inkToolStripContent(
+                includeUndoRedo: true,
+                includePresets: true,
+                orbSize: 27,
+                iconSize: 12
+            )
 
             #if os(macOS)
-            Divider().frame(height: 14)
+            Rectangle().fill(sepColor).frame(width: 1, height: 15)
             Button {
                 workspace.toggleMacNativeFullScreen()
             } label: {
                 Image(systemName: "macwindow.on.rectangle")
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: 26, height: 26)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .help("Toggle Native Mac Full Screen")
             #endif
 
-            Divider().frame(height: 14)
+            Rectangle().fill(sepColor).frame(width: 1, height: 15)
 
             Button {
                 withAnimation(.snappy(duration: 0.22)) {
                     workspace.toggleFullDisplayMode()
                 }
             } label: {
-                Label("Exit", systemImage: "arrow.down.right.and.arrow.up.left")
-                    .font(.caption.weight(.bold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 10.5, weight: .bold))
+                    Text("Exit")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 27)
+                .background(Capsule().fill(palette.accent))
+                .foregroundStyle(palette.accentInk)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.mini)
+            .buttonStyle(.plain)
             .help("Exit Full Display Mode (Esc / ⌘⇧F)")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
 
         return VStack {
             HStack {
@@ -775,18 +869,16 @@ public struct WorkspaceShellView: View {
                 ViewThatFits(in: .horizontal) {
                     hudRow
                         .fixedSize(horizontal: true, vertical: false)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                        .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: true))
                     ScrollView(.horizontal, showsIndicators: false) {
                         hudRow
                     }
-                    .frame(maxWidth: max(220, containerWidth - 28))
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                    .frame(maxWidth: max(240, containerWidth - 28))
+                    .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: true))
                 }
-                .padding(.top, 12)
-                .padding(.trailing, 14)
+                Spacer(minLength: 8)
             }
+            .padding(.top, 10)
             Spacer()
         }
     }

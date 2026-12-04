@@ -93,25 +93,19 @@ public struct NotebookEditorView: View {
                     )
                 }
 
-                // In normal mode the primary tool pill lives in the global Top Bar;
-                // in Full Display Mode (top bar hidden) we float it here alongside the contextual sub-pill.
-                if let page = store.currentPage, (workspace.isFullDisplayMode || ink.activeTool != .none) {
+                // In normal and Full Display modes the primary tool pill lives in the global HUD;
+                // here we float only the clean contextual tool customization sub-pill (no duplicate toolbars).
+                if let page = store.currentPage, ink.activeTool != .none {
                     VStack(spacing: 7) {
-                        if workspace.isFullDisplayMode {
-                            notefulPrimaryToolPill(page: page)
-                        }
-
-                        if ink.activeTool != .none {
-                            notefulContextualSubPill(page: page)
-                                .transition(.asymmetric(
-                                    insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96)),
-                                    removal: .opacity
-                                ))
-                        }
+                        notefulContextualSubPill(page: page)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96)),
+                                removal: .opacity
+                            ))
                         Spacer()
                     }
                     .animation(.spring(response: 0.26, dampingFraction: 0.84), value: ink.activeTool)
-                    .padding(.top, workspace.isFullDisplayMode ? 54 : 10)
+                    .padding(.top, workspace.isFullDisplayMode ? 60 : 10)
                     .padding(.horizontal, 12)
                 }
 
@@ -209,7 +203,7 @@ public struct NotebookEditorView: View {
                         HStack(spacing: 8) {
                             libraryDrawerButtonIfNeeded
                             notebookTitlePill(nb: nb)
-                            Spacer(minLength: 4)
+                                .frame(maxWidth: .infinity)
                             notefulPageActionsGroup(nb: nb, page: page)
                         }
 
@@ -229,10 +223,10 @@ public struct NotebookEditorView: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         libraryDrawerButtonIfNeeded
                         notebookTitlePill(nb: nb)
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 8)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
                                 notefulPageZoomGroup(nb: nb, page: page)
@@ -259,8 +253,8 @@ public struct NotebookEditorView: View {
                 }
             }
         }
-        .padding(.horizontal, isCompactStage ? 10 : 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, isCompactStage ? 10 : 14)
+        .padding(.vertical, 6)
         .background(palette.surface)
     }
 
@@ -271,9 +265,10 @@ public struct NotebookEditorView: View {
                 onOpenLibraryDrawer()
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.accent)
                     .frame(width: 28, height: 28)
-                    .background(palette.surfaceElevated, in: Circle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Notebooks Library")
@@ -285,22 +280,34 @@ public struct NotebookEditorView: View {
             renameNotebookDraft = nb.title
             isRenamingNotebook = true
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Circle()
                     .fill(Color(hex: nb.coverColorHex))
-                    .frame(width: 9, height: 9)
+                    .frame(width: 8, height: 8)
+                Spacer(minLength: 4)
                 Text(nb.title)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(palette.accent)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(palette.surfaceElevated.opacity(0.75), in: Capsule())
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(
+                Capsule()
+                    .fill(palette.surfaceElevated.opacity(workspace.themeMode.isDark ? 0.65 : 0.85))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(palette.border.opacity(0.65), lineWidth: 0.75)
+            )
         }
         .buttonStyle(.plain)
-        .frame(minWidth: 90, maxWidth: isNarrowTopBarStage ? 280 : 240, alignment: .leading)
+        .frame(minWidth: 120, maxWidth: isNarrowTopBarStage ? .infinity : 300, alignment: .center)
         .help("Click to rename notebook")
     }
 
@@ -638,203 +645,7 @@ public struct NotebookEditorView: View {
         .help(help)
     }
 
-    // MARK: - 2. Official Noteful Centered Floating Tool Pill
-
-    private func notefulPrimaryToolPill(page: NotebookPage) -> some View {
-        let primaryRow = HStack(spacing: 4) {
-            // Undo / Redo on left edge of pill (Noteful layout)
-            Button { ink.undo(scope: page.scopeKey) } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .foregroundStyle(ink.canUndo(scope: page.scopeKey) ? palette.textPrimary : palette.textMuted.opacity(0.45))
-            }
-            .buttonStyle(.plain)
-            .disabled(!ink.canUndo(scope: page.scopeKey))
-            .help("Undo Ink (⌥⌘Z)")
-
-            Button { ink.redo(scope: page.scopeKey) } label: {
-                Image(systemName: "arrow.uturn.forward")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .foregroundStyle(ink.canRedo(scope: page.scopeKey) ? palette.textPrimary : palette.textMuted.opacity(0.45))
-            }
-            .buttonStyle(.plain)
-            .disabled(!ink.canRedo(scope: page.scopeKey))
-            .help("Redo Ink (⇧⌥⌘Z)")
-
-            Divider().frame(height: 18).padding(.horizontal, 2)
-
-            // Pointer / Pan Hand Tool
-            notefulToolOrb(
-                icon: "hand.point.up.left",
-                isSelected: ink.activeTool == .none,
-                accentColor: palette.accent,
-                help: "Pan & Select (Esc)"
-            ) {
-                ink.activeTool = .none
-                ink.clearSelection()
-            }
-
-            // Core Drawing Instruments
-            notefulToolOrb(
-                icon: "pencil.tip",
-                isSelected: ink.activeTool == .fountainPen,
-                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                help: "Fountain Pen (⌘⇧P)"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.fountainPen)
-            }
-
-            notefulToolOrb(
-                icon: "pencil.line",
-                isSelected: ink.activeTool == .ballpointPen,
-                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                help: "Ballpoint Pen"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.ballpointPen)
-            }
-
-            notefulToolOrb(
-                icon: "pencil",
-                isSelected: ink.activeTool == .pencil,
-                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                help: "Graphite Pencil"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.pencil)
-            }
-
-            notefulToolOrb(
-                icon: "highlighter",
-                isSelected: ink.activeTool == .highlighter,
-                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                help: "Highlighter"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.highlighter)
-            }
-
-            notefulToolOrb(
-                icon: "eraser",
-                isSelected: ink.activeTool == .eraser,
-                accentColor: Color(hex: "#F43F5E"),
-                help: "Eraser (⌘⇧E)"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.eraser)
-            }
-
-            Divider().frame(height: 18).padding(.horizontal, 2)
-
-            notefulToolOrb(
-                icon: "lasso",
-                isSelected: ink.activeTool == .lasso,
-                accentColor: Color(hex: "#38BDF8"),
-                help: "Lasso Select"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.lasso)
-            }
-
-            notefulToolOrb(
-                icon: "rectangle.dashed",
-                isSelected: ink.activeTool == .tape,
-                accentColor: Color(hex: ink.tapeColorHex),
-                help: "Active-Recall Tape"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.tape)
-            }
-
-            notefulToolOrb(
-                icon: "laser.burst",
-                isSelected: ink.activeTool == .laser,
-                accentColor: ink.laserColor.swatchColor,
-                help: "Laser Pointer (⌘⇧L)"
-            ) {
-                editingBoxID = nil
-                ink.selectTool(.laser)
-            }
-
-            Divider().frame(height: 18).padding(.horizontal, 2)
-
-            // Add Text / Code Box directly from Noteful Pill
-            notefulToolOrb(
-                icon: "textbox",
-                isSelected: editingBoxID != nil,
-                accentColor: palette.accent,
-                help: "Insert Text / Code Box"
-            ) {
-                ink.activeTool = .none
-                var createdID: UUID?
-                store.updateCurrentPage(immediateSave: true) { p in
-                    let newBox = NotebookTextBox(
-                        layerId: p.activeLayerID,
-                        x: min(p.width - 280, 96 + Double((p.textBoxes.count % 4) * 32)),
-                        y: min(p.height - 140, 110 + Double((p.textBoxes.count % 4) * 32)),
-                        text: "// Complexity: O(N log N)\n",
-                        colorHex: "#38BDF8"
-                    )
-                    createdID = newBox.id
-                    p.textBoxes.append(newBox)
-                }
-                editingBoxID = createdID
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-
-        return ViewThatFits(in: .horizontal) {
-            primaryRow
-                .fixedSize(horizontal: true, vertical: false)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(palette.border.opacity(0.75), lineWidth: 1))
-                .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.14), radius: 14, y: 6)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                primaryRow
-            }
-            .frame(maxWidth: max(220, stageSize.width - 24))
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(palette.border.opacity(0.75), lineWidth: 1))
-            .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.14), radius: 14, y: 6)
-        }
-    }
-
-    private func notefulToolOrb(
-        icon: String,
-        isSelected: Bool,
-        accentColor: Color,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
-                action()
-            }
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                .frame(width: 34, height: 32)
-                .background(
-                    Circle()
-                        .fill(isSelected ? accentColor.opacity(0.22) : Color.clear)
-                )
-                .overlay(
-                    Circle()
-                        .stroke(isSelected ? accentColor : Color.clear, lineWidth: 1.6)
-                )
-                .foregroundStyle(isSelected ? accentColor : palette.textPrimary.opacity(0.85))
-                .scaleEffect(isSelected ? 1.06 : 1.0)
-        }
-        .buttonStyle(.plain)
-        .help(help)
-    }
-
-    // MARK: - 3. Pro Studio Contextual Sub-Pill (Hug-Content, Zero Dead Space)
+    // MARK: - 2. Pro Studio Contextual Sub-Pill (Hug-Content, Zero Dead Space)
 
     private func notefulContextualSubPill(page: NotebookPage) -> some View {
         let effectiveTheme: CPHThemeMode = page.paperTone.isDark ? .obsidian : .paperLight

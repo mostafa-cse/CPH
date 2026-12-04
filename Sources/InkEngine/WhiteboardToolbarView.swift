@@ -90,19 +90,19 @@ public struct ProStudioCapsuleModifier: ViewModifier {
         content
             .background(
                 Capsule()
-                    .fill(theme.isDark ? palette.surfaceElevated.opacity(0.96) : palette.surface.opacity(0.98))
+                    .fill(theme.isDark ? Color(hex: "#181B20").opacity(elevated ? 0.94 : 0.90) : palette.surface.opacity(0.97))
             )
             .overlay(
                 Capsule()
                     .stroke(
-                        palette.border.opacity(theme.isDark ? 0.9 : 0.95),
-                        lineWidth: 0.9
+                        theme.isDark ? Color.white.opacity(elevated ? 0.13 : 0.10) : palette.border.opacity(0.95),
+                        lineWidth: 0.8
                     )
             )
             .shadow(
-                color: Color.black.opacity(elevated ? (theme.isDark ? 0.36 : 0.10) : (theme.isDark ? 0.16 : 0.05)),
-                radius: elevated ? 12 : 4,
-                y: elevated ? 4 : 1.5
+                color: Color.black.opacity(elevated ? (theme.isDark ? 0.44 : 0.12) : (theme.isDark ? 0.18 : 0.05)),
+                radius: elevated ? 16 : 5,
+                y: elevated ? 6 : 2
             )
     }
 }
