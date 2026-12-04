@@ -68,6 +68,11 @@ public struct NotebookEditorView: View {
     }
 
     public var body: some View {
+        withNotebookLifecycleAndSheets(mainNotebookContent)
+    }
+
+    @ViewBuilder
+    private var mainNotebookContent: some View {
         VStack(spacing: 0) {
             if !workspace.isFullDisplayMode {
                 notefulTopBar
@@ -112,80 +117,85 @@ public struct NotebookEditorView: View {
                 // Clean full-height paper canvas (no bottom footer bar)
             }
         }
-        .onChange(of: store.selectedNotebookID) { _, _ in
-            editingBoxID = nil
-            topPullAccumulator = 0
-            bottomPullAccumulator = 0
-            pendingLandAtBottom = false
-            if let p = store.currentPage {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    if isZoomLocked {
-                        alignPagePreservingZoom(size: stageSize, page: p, atBottom: false)
-                    } else {
-                        fitPageToWidth(size: stageSize, page: p, atBottom: false)
+    }
+
+    @ViewBuilder
+    private func withNotebookLifecycleAndSheets<Content: View>(_ content: Content) -> some View {
+        content
+            .onChange(of: store.selectedNotebookID) { _, _ in
+                editingBoxID = nil
+                topPullAccumulator = 0
+                bottomPullAccumulator = 0
+                pendingLandAtBottom = false
+                if let p = store.currentPage {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        if isZoomLocked {
+                            alignPagePreservingZoom(size: stageSize, page: p, atBottom: false)
+                        } else {
+                            fitPageToWidth(size: stageSize, page: p, atBottom: false)
+                        }
                     }
                 }
             }
-        }
-        .onChange(of: store.selectedPageIndex) { _, _ in
-            editingBoxID = nil
-            topPullAccumulator = 0
-            bottomPullAccumulator = 0
-            let landBottom = pendingLandAtBottom
-            pendingLandAtBottom = false
-            if let p = store.currentPage {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    if isZoomLocked {
-                        alignPagePreservingZoom(size: stageSize, page: p, atBottom: landBottom)
-                    } else {
-                        fitPageToWidth(size: stageSize, page: p, atBottom: landBottom)
+            .onChange(of: store.selectedPageIndex) { _, _ in
+                editingBoxID = nil
+                topPullAccumulator = 0
+                bottomPullAccumulator = 0
+                let landBottom = pendingLandAtBottom
+                pendingLandAtBottom = false
+                if let p = store.currentPage {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        if isZoomLocked {
+                            alignPagePreservingZoom(size: stageSize, page: p, atBottom: landBottom)
+                        } else {
+                            fitPageToWidth(size: stageSize, page: p, atBottom: landBottom)
+                        }
                     }
                 }
             }
-        }
-        .onChange(of: workspace.themeMode) { _, newTheme in
-            let targetTone = PaperTone.defaultTone(for: newTheme)
-            store.updateCurrentPage(immediateSave: true) { page in
-                page.paperTone = targetTone
+            .onChange(of: workspace.themeMode) { _, newTheme in
+                let targetTone = PaperTone.defaultTone(for: newTheme)
+                store.updateCurrentPage(immediateSave: true) { page in
+                    page.paperTone = targetTone
+                }
             }
-        }
-        .onChange(of: workspace.pendingSnapshot?.id) { _, _ in
-            if let snap = workspace.pendingSnapshot {
-                store.embedSnapshot(snap)
-                workspace.pendingSnapshot = nil
-                workspace.showToast("Embedded \(snap.title) onto Notebook page", kind: .success)
+            .onChange(of: workspace.pendingSnapshot?.id) { _, _ in
+                if let snap = workspace.pendingSnapshot {
+                    store.embedSnapshot(snap)
+                    workspace.pendingSnapshot = nil
+                    workspace.showToast("Embedded \(snap.title) onto Notebook page", kind: .success)
+                }
             }
-        }
-        .sheet(isPresented: $isPageOverviewPresented) {
-            if let nb = store.currentNotebook {
-                pageOverviewSheet(notebook: nb)
-            }
-        }
-        .sheet(isPresented: $isCustomSizeSheetPresented) {
-            customPageSizeSheet
-        }
-        .alert("Rename Notebook", isPresented: $isRenamingNotebook) {
-            TextField("Notebook title", text: $renameNotebookDraft)
-            Button("Save") {
+            .sheet(isPresented: $isPageOverviewPresented) {
                 if let nb = store.currentNotebook {
-                    store.renameNotebook(id: nb.id, title: renameNotebookDraft)
+                    pageOverviewSheet(notebook: nb)
                 }
             }
-            Button("Cancel", role: .cancel) {}
-        }
-        .fileExporter(
-            isPresented: $isExporterPresented,
-            document: exportDocument,
-            contentType: .png,
-            defaultFilename: "\(store.currentNotebook?.title ?? "CPH-Note")-Page\(store.selectedPageIndex + 1).png"
-        ) { result in
-            switch result {
-            case .success:
-                workspace.showToast("Exported Notebook page PNG", kind: .success)
-            case .failure:
-                workspace.showToast("Export cancelled or failed", kind: .warning)
+            .sheet(isPresented: $isCustomSizeSheetPresented) {
+                customPageSizeSheet
             }
-        }
+            .alert("Rename Notebook", isPresented: $isRenamingNotebook) {
+                TextField("Notebook title", text: $renameNotebookDraft)
+                Button("Save") {
+                    if let nb = store.currentNotebook {
+                        store.renameNotebook(id: nb.id, title: renameNotebookDraft)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .fileExporter(
+                isPresented: $isExporterPresented,
+                document: exportDocument,
+                contentType: .png,
+                defaultFilename: "\(store.currentNotebook?.title ?? "CPH-Note")-Page\(store.selectedPageIndex + 1).png"
+            ) { result in
+                switch result {
+                case .success:
+                    workspace.showToast("Exported Notebook page PNG", kind: .success)
+                case .failure:
+                    workspace.showToast("Export cancelled or failed", kind: .warning)
+                }
+            }
     }
 
     // MARK: - 1. Minimalist Official Noteful Top Header

@@ -1193,6 +1193,11 @@ public struct GraphEditorView: View {
     }
 
     public var body: some View {
+        withSheetsAndShortcuts(withStoreObservers(studioRootContent))
+    }
+
+    @ViewBuilder
+    private var studioRootContent: some View {
         GeometryReader { rootGeo in
             let isCompact = rootGeo.size.width < 760
             let leftWidth: CGFloat = rootGeo.size.width < 1100 ? 284 : 322
@@ -1253,87 +1258,97 @@ public struct GraphEditorView: View {
                 }
             }
         }
-        .onAppear {
-            presetWeighted = store.currentTab.settings.isWeighted
-            syncCustomNField()
-        }
-        .onChange(of: store.activeTabIndex) { _, _ in
-            store.refreshUndoFlags()
-            presetWeighted = store.currentTab.settings.isWeighted
-            syncCustomNField()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                fitGraphToStage(animated: true)
+    }
+
+    @ViewBuilder
+    private func withStoreObservers<Content: View>(_ content: Content) -> some View {
+        content
+            .onAppear {
+                presetWeighted = store.currentTab.settings.isWeighted
+                syncCustomNField()
             }
-        }
-        .onChange(of: store.currentTab.data.nodes.count) { _, _ in
-            syncCustomNField()
-        }
-        .onChange(of: store.selectedNodeIDs) { _, _ in
-            syncBatchDraftsFromSelection()
-        }
-        .onChange(of: store.selectedEdgeIDs) { _, _ in
-            syncBatchDraftsFromSelection()
-        }
-        .onChange(of: store.selectedEdgeID) { _, _ in
-            syncBatchDraftsFromSelection()
-        }
-        .onChange(of: store.playbackInterval) { _, _ in
-            if store.isPlayingAlgorithm { store.startPlayback() }
-        }
-        .onChange(of: workspace.indexingMode) { _, mode in
-            let z = (mode == .zero)
-            if store.currentTab.settings.isZeroIndexed != z {
-                store.toggleIndexing(toZeroIndexed: z)
+            .onChange(of: store.activeTabIndex) { _, _ in
+                store.refreshUndoFlags()
+                presetWeighted = store.currentTab.settings.isWeighted
+                syncCustomNField()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    fitGraphToStage(animated: true)
+                }
             }
-        }
-        .sheet(isPresented: $showExportSheet) {
-            exportSheet
-        }
-        .sheet(isPresented: $showShortcutsSheet) {
-            graphShortcutsSheet
-        }
-        .alert("Rename Graph Tab", isPresented: $isRenamingTab) {
-            TextField("Graph name", text: $renameTabDraft)
-            Button("Save") { store.renameActiveTab(renameTabDraft) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .onKeyPress(.delete) {
-            if ink.activeTool == .none && editingNoteID == nil && editingTextID == nil && (!store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty) {
-                store.deleteSelection()
-                return .handled
+            .onChange(of: store.currentTab.data.nodes.count) { _, _ in
+                syncCustomNField()
             }
-            return .ignored
-        }
-        .onKeyPress(.escape) {
-            if connectSourceNodeID != nil {
-                connectSourceNodeID = nil
-                return .handled
+            .onChange(of: store.selectedNodeIDs) { _, _ in
+                syncBatchDraftsFromSelection()
             }
-            if ink.activeTool != .none {
-                ink.activeTool = .none
-                return .handled
+            .onChange(of: store.selectedEdgeIDs) { _, _ in
+                syncBatchDraftsFromSelection()
             }
-            if !store.algorithmSteps.isEmpty {
-                store.clearAlgorithm()
-                return .handled
+            .onChange(of: store.selectedEdgeID) { _, _ in
+                syncBatchDraftsFromSelection()
             }
-            if editingNoteID != nil || editingTextID != nil {
-                editingNoteID = nil
-                editingTextID = nil
-                return .handled
+            .onChange(of: store.playbackInterval) { _, _ in
+                if store.isPlayingAlgorithm { store.startPlayback() }
             }
-            if !store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty {
-                store.clearSelection()
+            .onChange(of: workspace.indexingMode) { _, mode in
+                let z = (mode == .zero)
+                if store.currentTab.settings.isZeroIndexed != z {
+                    store.toggleIndexing(toZeroIndexed: z)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func withSheetsAndShortcuts<Content: View>(_ content: Content) -> some View {
+        content
+            .sheet(isPresented: $showExportSheet) {
+                exportSheet
+            }
+            .sheet(isPresented: $showShortcutsSheet) {
+                graphShortcutsSheet
+            }
+            .alert("Rename Graph Tab", isPresented: $isRenamingTab) {
+                TextField("Graph name", text: $renameTabDraft)
+                Button("Save") { store.renameActiveTab(renameTabDraft) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .onKeyPress(.delete) {
+                if ink.activeTool == .none && editingNoteID == nil && editingTextID == nil && (!store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty) {
+                    store.deleteSelection()
+                    return .handled
+                }
+                return .ignored
+            }
+            .onKeyPress(.escape) {
+                if connectSourceNodeID != nil {
+                    connectSourceNodeID = nil
+                    return .handled
+                }
+                if ink.activeTool != .none {
+                    ink.activeTool = .none
+                    return .handled
+                }
+                if !store.algorithmSteps.isEmpty {
+                    store.clearAlgorithm()
+                    return .handled
+                }
+                if editingNoteID != nil || editingTextID != nil {
+                    editingNoteID = nil
+                    editingTextID = nil
+                    return .handled
+                }
+                if !store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty {
+                    store.clearSelection()
+                    store.activeCanvasTool = .select
+                    return .handled
+                }
+                if store.isInspectorOpen {
+                    withAnimation(.snappy(duration: 0.2)) { store.isInspectorOpen = false }
+                    return .handled
+                }
                 store.activeCanvasTool = .select
                 return .handled
             }
-            if store.isInspectorOpen {
-                withAnimation(.snappy(duration: 0.2)) { store.isInspectorOpen = false }
-                return .handled
-            }
-            store.activeCanvasTool = .select
-            return .handled
-        }
     }
 
     private func syncBatchDraftsFromSelection() {
@@ -5545,41 +5560,57 @@ public struct GraphEditorView: View {
         return false
     }
 
+    private func edgeIntersectsPolygon(
+        _ e: GraphEdge,
+        nodeMap: [String: GraphNode],
+        pickedNodes: Set<String>,
+        worldPoly: [CGPoint]
+    ) -> Bool {
+        guard let u = nodeMap[e.source], let v = nodeMap[e.target] else { return false }
+        if pickedNodes.contains(u.id) && pickedNodes.contains(v.id) { return true }
+        if u.id == v.id {
+            let loopCenter = CGPoint(x: u.x, y: u.y - 20.0 - 18.4 * 0.55)
+            return InkGeometry.pointInPolygon(loopCenter, polygon: worldPoly)
+        }
+        let curveOffset = parallelCurveOffset(for: e)
+        let p1 = CGPoint(x: u.x, y: u.y)
+        let p2 = CGPoint(x: v.x, y: v.y)
+        let dx = p2.x - p1.x
+        let dy = p2.y - p1.y
+        let dist = max(1.0, hypot(dx, dy))
+        let nx = -dy / dist
+        let ny = dx / dist
+        let ctrl = CGPoint(x: (p1.x + p2.x) * 0.5 + nx * curveOffset, y: (p1.y + p2.y) * 0.5 + ny * curveOffset)
+        for t in [CGFloat(0.25), CGFloat(0.5), CGFloat(0.75)] {
+            let mt = 1.0 - t
+            let pt = CGPoint(
+                x: mt * mt * p1.x + 2 * mt * t * ctrl.x + t * t * p2.x,
+                y: mt * mt * p1.y + 2 * mt * t * ctrl.y + t * t * p2.y
+            )
+            if InkGeometry.pointInPolygon(pt, polygon: worldPoly) {
+                return true
+            }
+        }
+        return false
+    }
+
     private func selectGraphElementsInPolygon(_ worldPoly: [CGPoint], additive: Bool = false) {
         guard worldPoly.count >= 3 else { return }
-        let pickedNodes = Set(store.currentTab.data.nodes.filter {
-            InkGeometry.pointInPolygon(CGPoint(x: $0.x, y: $0.y), polygon: worldPoly)
-        }.map(\.id))
+        var pickedNodes = Set<String>()
+        var nodeMap: [String: GraphNode] = [:]
+        for node in store.currentTab.data.nodes {
+            nodeMap[node.id] = node
+            if InkGeometry.pointInPolygon(CGPoint(x: node.x, y: node.y), polygon: worldPoly) {
+                pickedNodes.insert(node.id)
+            }
+        }
 
-        let nodeMap = Dictionary(uniqueKeysWithValues: store.currentTab.data.nodes.map { ($0.id, $0) })
-        let pickedEdges = Set(store.currentTab.data.edges.filter { e in
-            guard let u = nodeMap[e.source], let v = nodeMap[e.target] else { return false }
-            if pickedNodes.contains(u.id) && pickedNodes.contains(v.id) { return true }
-            if u.id == v.id {
-                let loopCenter = CGPoint(x: u.x, y: u.y - 20.0 - 18.4 * 0.55)
-                return InkGeometry.pointInPolygon(loopCenter, polygon: worldPoly)
+        var pickedEdges = Set<String>()
+        for edge in store.currentTab.data.edges {
+            if edgeIntersectsPolygon(edge, nodeMap: nodeMap, pickedNodes: pickedNodes, worldPoly: worldPoly) {
+                pickedEdges.insert(edge.id)
             }
-            let curveOffset = parallelCurveOffset(for: e)
-            let p1 = CGPoint(x: u.x, y: u.y)
-            let p2 = CGPoint(x: v.x, y: v.y)
-            let dx = p2.x - p1.x
-            let dy = p2.y - p1.y
-            let dist = max(1, hypot(dx, dy))
-            let nx = -dy / dist
-            let ny = dx / dist
-            let ctrl = CGPoint(x: (p1.x + p2.x) * 0.5 + nx * curveOffset, y: (p1.y + p2.y) * 0.5 + ny * curveOffset)
-            for t in [CGFloat(0.25), CGFloat(0.5), CGFloat(0.75)] {
-                let mt = 1.0 - t
-                let pt = CGPoint(
-                    x: mt * mt * p1.x + 2 * mt * t * ctrl.x + t * t * p2.x,
-                    y: mt * mt * p1.y + 2 * mt * t * ctrl.y + t * t * p2.y
-                )
-                if InkGeometry.pointInPolygon(pt, polygon: worldPoly) {
-                    return true
-                }
-            }
-            return false
-        }.map(\.id))
+        }
 
         if additive {
             store.selectedNodeIDs.formUnion(pickedNodes)
