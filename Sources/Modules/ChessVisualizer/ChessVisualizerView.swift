@@ -290,17 +290,25 @@ public struct ChessVisualizerView: View {
     }
 
     private var palette: CPHPalette { workspace.palette }
-    private var isCompactWidth: Bool { sizeClass == .compact }
+    @State private var containerWidth: CGFloat = 1000
+    private var isCompactWidth: Bool { sizeClass == .compact || containerWidth < 760 }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            if workspace.isSidebarVisible && !isCompactWidth {
-                sidebarContent
-                    .frame(width: 326)
-                Divider().overlay(palette.border)
-            }
+        GeometryReader { rootGeo in
+            let compact = sizeClass == .compact || rootGeo.size.width < 760
+            let sidebarW: CGFloat = rootGeo.size.width < 1050 ? 276 : 326
 
-            chessStage
+            HStack(spacing: 0) {
+                if workspace.isSidebarVisible && !compact {
+                    sidebarContent
+                        .frame(width: sidebarW)
+                    Divider().overlay(palette.border)
+                }
+
+                chessStage
+            }
+            .onAppear { containerWidth = rootGeo.size.width }
+            .onChange(of: rootGeo.size.width) { _, newW in containerWidth = newW }
         }
         .sheet(isPresented: $isInspectorSheetPresented) {
             NavigationStack {
@@ -312,6 +320,7 @@ public struct ChessVisualizerView: View {
                         }
                     }
             }
+            .frame(minWidth: 300, idealWidth: 420, minHeight: 460)
         }
         .task(id: store.isPlayingNQueens) {
             while store.isPlayingNQueens && !Task.isCancelled {
@@ -1098,42 +1107,65 @@ public struct ChessVisualizerView: View {
                         Button("Clear Solvers") { store.clearSolvers(); store.overlayMode = .none }
                     }
 
-                WorldInkOverlayView(ink: ink, scope: inkScope, theme: workspace.themeMode, transform: viewportTransform)
-                    .allowsHitTesting(ink.activeTool != .none)
+                WorldInkOverlayView(
+                    ink: ink,
+                    scope: inkScope,
+                    theme: workspace.themeMode,
+                    transform: viewportTransform,
+                    onScrollPan: { delta in
+                        viewportTransform.pan.width += delta.width
+                        viewportTransform.pan.height += delta.height
+                    },
+                    onScrollZoom: { delta, anchor in
+                        applyAnchoredZoom(delta: delta, anchor: anchor)
+                    }
+                )
+                .allowsHitTesting(ink.activeTool != .none)
 
                 // Unified Floating HUD (mirrors Matrix & Points & Geometry)
                 VStack {
-                    HStack {
-                        if isCompactWidth || !workspace.isSidebarVisible {
-                            Button {
-                                if isCompactWidth {
-                                    isInspectorSheetPresented = true
-                                } else {
-                                    withAnimation(.snappy(duration: 0.2)) { workspace.isSidebarVisible = true }
+                    let splitToolbar = stageSize.width < 680 && ink.activeTool != .none
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            if isCompactWidth || !workspace.isSidebarVisible {
+                                Button {
+                                    if isCompactWidth {
+                                        isInspectorSheetPresented = true
+                                    } else {
+                                        withAnimation(.snappy(duration: 0.2)) { workspace.isSidebarVisible = true }
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "sidebar.left")
+                                        if isCompactWidth {
+                                            Text("Chess")
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                        }
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(palette.surface.opacity(0.94), in: Capsule())
+                                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                    .foregroundStyle(palette.textPrimary)
                                 }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "sidebar.left")
-                                    if isCompactWidth { Text("Chess") }
-                                }
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(palette.surface.opacity(0.94), in: Capsule())
-                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                                .foregroundStyle(palette.textPrimary)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+
+                            Spacer(minLength: 4)
+
+                            if !splitToolbar && ink.activeTool != .none {
+                                WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
+                                Spacer(minLength: 4)
+                            }
+
+                            floatingViewCluster
                         }
 
-                        Spacer()
-
-                        if ink.activeTool != .none {
+                        if splitToolbar {
                             WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
-                            Spacer()
                         }
-
-                        floatingViewCluster
                     }
                     .padding(.top, workspace.isFullDisplayMode ? 50 : 12)
                     .padding(.horizontal, 12)
@@ -1217,6 +1249,8 @@ public struct ChessVisualizerView: View {
             } label: {
                 Text("Esc")
                     .font(CPHFont.mono(10.5, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(Color(hex: "#FB7185"))
                     .padding(.horizontal, 8)
                     .frame(height: 26)
@@ -1226,6 +1260,7 @@ public struct ChessVisualizerView: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
+        .fixedSize(horizontal: true, vertical: false)
         .background(palette.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
     }
@@ -1234,6 +1269,8 @@ public struct ChessVisualizerView: View {
         Button(action: action) {
             Text(title)
                 .font(CPHFont.mono(11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.textSecondary)
                 .padding(.horizontal, 8)
                 .frame(height: 26)
@@ -1271,26 +1308,42 @@ public struct ChessVisualizerView: View {
             return nil
         }()
 
-        return HStack(spacing: 8) {
+        let row = HStack(spacing: 8) {
             Text("\(zoomPct)%")
                 .font(CPHFont.mono(10.5, weight: .bold))
                 .foregroundStyle(palette.accent)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Divider().frame(height: 11)
             Text(sqText)
                 .font(CPHFont.mono(10.5, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             if let extraText {
                 Divider().frame(height: 11)
                 Text(extraText)
                     .font(CPHFont.mono(10.5, weight: .medium))
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 6)
-        .background(palette.surface.opacity(0.94), in: Capsule())
-        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+
+        return ViewThatFits(in: .horizontal) {
+            row
+                .fixedSize(horizontal: true, vertical: false)
+                .background(palette.surface.opacity(0.94), in: Capsule())
+                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+            ScrollView(.horizontal, showsIndicators: false) {
+                row
+            }
+            .frame(maxWidth: max(200, stageSize.width - 24))
+            .background(palette.surface.opacity(0.94), in: Capsule())
+            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+        }
     }
 
     private func handleSquareTap(_ coord: GridCoord) {
@@ -1561,7 +1614,7 @@ public struct ChessVisualizerView: View {
 
     private func applyAnchoredZoom(delta: CGFloat, anchor: CGPoint) {
         let oldZoom = viewportTransform.zoom
-        let factor = pow(2.0, delta * 0.04)
+        let factor = max(0.5, min(1.8, 1.0 + delta))
         let newZoom = min(3.0, max(0.3, oldZoom * factor))
         let worldPt = viewportTransform.screenToWorld(anchor)
         viewportTransform.zoom = newZoom

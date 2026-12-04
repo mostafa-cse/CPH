@@ -32,6 +32,8 @@ public struct LayersInspectorPopover: View {
                     Text(verbatim: "\(page.layers.count) \(page.layers.count == 1 ? "layer" : "layers")")
                         .font(CPHFont.mono(10, weight: .semibold))
                         .foregroundStyle(palette.textMuted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(palette.surfaceElevated))
@@ -96,7 +98,7 @@ public struct LayersInspectorPopover: View {
             }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(minWidth: 280, idealWidth: 320, maxWidth: 360)
         .background(palette.surface)
     }
 

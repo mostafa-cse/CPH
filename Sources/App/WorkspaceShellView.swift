@@ -37,7 +37,13 @@ public struct WorkspaceShellView: View {
 
     private var palette: CPHPalette { workspace.palette }
     private var isCompactWidth: Bool { sizeClass == .compact || containerWidth < 740 }
+    private var isDrawerLibraryWidth: Bool { sizeClass == .compact || containerWidth < 900 }
     private var isMediumWidth: Bool { containerWidth < 1020 }
+    private var isTwoRowTopBar: Bool {
+        let needsIndexingPill = workspace.activeModule != .notebooks && workspace.activeModule != .graph
+        let threshold: CGFloat = needsIndexingPill ? 1200 : 1090
+        return sizeClass == .compact || containerWidth < threshold
+    }
 
     private var activeInkScope: String {
         switch workspace.activeModule {
@@ -114,169 +120,43 @@ public struct WorkspaceShellView: View {
 
     private var topNavigationBar: some View {
         let isDark = workspace.themeMode.isDark
-        let sepColor = palette.border.opacity(0.85)
+        let showIndexing = workspace.activeModule != .notebooks && workspace.activeModule != .graph
 
-        return HStack(spacing: 10) {
-            // 1. Signature Brand Emblem + Sidebar Capsule
-            HStack(spacing: 0) {
-                Button {
-                    if isCompactWidth && workspace.activeModule == .notebooks {
-                        isCompactLibrarySheetPresented = true
-                    } else {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            workspace.isSidebarVisible.toggle()
-                        }
-                    }
-                } label: {
-                    Image(systemName: "sidebar.leading")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(workspace.isSidebarVisible ? palette.accent : palette.textSecondary)
-                        .frame(width: 30, height: 28)
-                        .background(
-                            Circle().fill(
-                                isSidebarToggleHovered
-                                    ? (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-                                    : Color.clear
-                            )
-                        )
+        return VStack(spacing: isTwoRowTopBar ? 6 : 0) {
+            HStack(spacing: isCompactWidth ? 6 : 10) {
+                topBarBrandCapsule
+
+                if isTwoRowTopBar {
+                    Spacer(minLength: 4)
+                    topBarModuleDock
+                    Spacer(minLength: 4)
+                } else {
+                    topBarModuleDock
+                    Spacer(minLength: 6)
+                    topBarNotefulToolPill
                 }
-                .buttonStyle(.plain)
-                .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.12)) { isSidebarToggleHovered = hovering }
+
+                topBarThemeButton
+
+                if !isTwoRowTopBar && showIndexing {
+                    topBarIndexingCapsule
                 }
-                .help("Toggle Sidebar (⌘B)")
 
-                if !isCompactWidth {
-                    Rectangle()
-                        .fill(sepColor)
-                        .frame(width: 1, height: 14)
-                        .padding(.horizontal, 4)
-
-                    HStack(spacing: 6) {
-                        // Geometric CPH Studio Monogram Emblem
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(palette.accent.opacity(isDark ? 0.18 : 0.14))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .stroke(palette.accent.opacity(0.5), lineWidth: 0.85)
-                                )
-                                .frame(width: 20, height: 20)
-                            Image(systemName: "point.3.connected.trianglepath.dotted")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(palette.accent)
-                        }
-
-                        Text("CPH")
-                            .font(CPHFont.mono(12.5, weight: .bold))
-                            .tracking(1.2)
-                            .foregroundStyle(palette.textPrimary)
-                    }
-                    .padding(.leading, 2)
-                    .padding(.trailing, 8)
-                }
-            }
-            .padding(.leading, 3)
-            .frame(height: 34)
-            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
-
-            // 2. Floating Sliding-Pill 6-Module Navigation Dock
-            topBarModuleDock
-
-            Spacer(minLength: 6)
-
-            // 3. Handwritten Tools Studio Pill (Global across all 6 sections)
-            topBarNotefulToolPill
-
-            // 4. Quick Theme Switcher directly to the right of handwritten tools
-            topBarThemeButton
-
-            // 5. Contextual Indexing Capsule (Matrix / Points / Geometry / Chess)
-            if !isMediumWidth && workspace.activeModule != .notebooks && workspace.activeModule != .graph {
-                HStack(spacing: 2) {
-                    topBarIndexPill("0-idx", active: workspace.indexingMode == .zero) {
-                        workspace.indexingMode = .zero
-                    }
-                    topBarIndexPill("1-idx", active: workspace.indexingMode == .one) {
-                        workspace.indexingMode = .one
-                    }
-                    topBarIndexPill("Rev", active: workspace.isReversedIndexing) {
-                        workspace.isReversedIndexing.toggle()
-                    }
-                }
-                .padding(.horizontal, 3)
-                .frame(height: 34)
-                .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+                topBarWindowUtilityCapsule
             }
 
-            // 6. Paired Window Utility Capsule (Full Display + Options Menu without macOS chevron)
-            HStack(spacing: 0) {
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        workspace.toggleFullDisplayMode()
+            if isTwoRowTopBar {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    topBarNotefulToolPill
+                    if showIndexing && containerWidth >= 560 {
+                        topBarIndexingCapsule
                     }
-                } label: {
-                    Image(systemName: workspace.isFullDisplayMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(workspace.isFullDisplayMode ? palette.accent : (isFullDisplayHovered ? palette.textPrimary : palette.textSecondary))
-                        .frame(width: 30, height: 28)
-                        .background(
-                            Circle().fill(
-                                isFullDisplayHovered
-                                    ? (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-                                    : Color.clear
-                            )
-                        )
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.12)) { isFullDisplayHovered = hovering }
-                }
-                .help("Full Display Mode (⌘⇧F)")
-
-                Rectangle()
-                    .fill(sepColor)
-                    .frame(width: 1, height: 14)
-                    .padding(.horizontal, 2)
-
-                Menu {
-                    Picker("Theme", selection: $workspace.themeMode) {
-                        ForEach(CPHThemeMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-                    Divider()
-                    Button("Full Display Mode") {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            workspace.toggleFullDisplayMode()
-                        }
-                    }
-                    #if os(macOS)
-                    Button("Toggle Native Mac Full Screen") {
-                        workspace.toggleMacNativeFullScreen()
-                    }
-                    #endif
-                    Divider()
-                    Button("0-idx / 1-idx") { workspace.toggleIndexingBase() }
-                    Button("Toggle Reversed Indices") { workspace.isReversedIndexing.toggle() }
-                    Divider()
-                    Button("Keyboard Shortcuts") { workspace.isShortcutsHelpPresented = true }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(palette.textSecondary)
-                        .frame(width: 30, height: 28)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Workspace Options & Shortcuts")
             }
-            .padding(.horizontal, 3)
-            .frame(height: 34)
-            .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isCompactWidth ? 8 : 12)
         .padding(.vertical, 7)
         .background(
             LinearGradient(
@@ -298,6 +178,170 @@ public struct WorkspaceShellView: View {
                 .fill(palette.border.opacity(0.9))
                 .frame(height: 0.85)
         }
+    }
+
+    private var topBarBrandCapsule: some View {
+        let isDark = workspace.themeMode.isDark
+        let sepColor = palette.border.opacity(0.85)
+
+        return HStack(spacing: 0) {
+            Button {
+                if isDrawerLibraryWidth && workspace.activeModule == .notebooks {
+                    isCompactLibrarySheetPresented = true
+                } else {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        workspace.isSidebarVisible.toggle()
+                    }
+                }
+            } label: {
+                Image(systemName: "sidebar.leading")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(workspace.isSidebarVisible ? palette.accent : palette.textSecondary)
+                    .frame(width: 30, height: 28)
+                    .background(
+                        Circle().fill(
+                            isSidebarToggleHovered
+                                ? (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                                : Color.clear
+                        )
+                    )
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) { isSidebarToggleHovered = hovering }
+            }
+            .help("Toggle Sidebar (⌘B)")
+
+            if !isCompactWidth {
+                Rectangle()
+                    .fill(sepColor)
+                    .frame(width: 1, height: 14)
+                    .padding(.horizontal, 4)
+
+                HStack(spacing: 6) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(palette.accent.opacity(isDark ? 0.18 : 0.14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(palette.accent.opacity(0.5), lineWidth: 0.85)
+                            )
+                            .frame(width: 20, height: 20)
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(palette.accent)
+                    }
+
+                    Text("CPH")
+                        .font(CPHFont.mono(12.5, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.leading, 2)
+                .padding(.trailing, 8)
+            }
+        }
+        .padding(.leading, 3)
+        .padding(.trailing, isCompactWidth ? 3 : 0)
+        .frame(height: 34)
+        .fixedSize(horizontal: true, vertical: false)
+        .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+    }
+
+    private var topBarIndexingCapsule: some View {
+        HStack(spacing: 2) {
+            topBarIndexPill("0-idx", active: workspace.indexingMode == .zero) {
+                workspace.indexingMode = .zero
+            }
+            topBarIndexPill("1-idx", active: workspace.indexingMode == .one) {
+                workspace.indexingMode = .one
+            }
+            topBarIndexPill("Rev", active: workspace.isReversedIndexing) {
+                workspace.isReversedIndexing.toggle()
+            }
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 34)
+        .fixedSize(horizontal: true, vertical: false)
+        .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
+    }
+
+    private var topBarWindowUtilityCapsule: some View {
+        let isDark = workspace.themeMode.isDark
+        let sepColor = palette.border.opacity(0.85)
+
+        return HStack(spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    workspace.toggleFullDisplayMode()
+                }
+            } label: {
+                Image(systemName: workspace.isFullDisplayMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(workspace.isFullDisplayMode ? palette.accent : (isFullDisplayHovered ? palette.textPrimary : palette.textSecondary))
+                    .frame(width: 30, height: 28)
+                    .background(
+                        Circle().fill(
+                            isFullDisplayHovered
+                                ? (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                                : Color.clear
+                        )
+                    )
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) { isFullDisplayHovered = hovering }
+            }
+            .help("Full Display Mode (⌘⇧F)")
+
+            Rectangle()
+                .fill(sepColor)
+                .frame(width: 1, height: 14)
+                .padding(.horizontal, 2)
+
+            Menu {
+                Picker("Theme", selection: $workspace.themeMode) {
+                    ForEach(CPHThemeMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                Divider()
+                Button("Full Display Mode") {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        workspace.toggleFullDisplayMode()
+                    }
+                }
+                #if os(macOS)
+                Button("Toggle Native Mac Full Screen") {
+                    workspace.toggleMacNativeFullScreen()
+                }
+                #endif
+                Divider()
+                Button("0-idx / 1-idx") { workspace.toggleIndexingBase() }
+                Button("Toggle Reversed Indices") { workspace.isReversedIndexing.toggle() }
+                #if os(iOS)
+                Divider()
+                Toggle("Apple Pencil Only (Finger Pans)", isOn: $ink.pencilOnlyDraws)
+                #endif
+                Divider()
+                Button("Keyboard Shortcuts") { workspace.isShortcutsHelpPresented = true }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: 30, height: 28)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Workspace Options & Shortcuts")
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 34)
+        .fixedSize(horizontal: true, vertical: false)
+        .modifier(ProStudioCapsuleModifier(theme: workspace.themeMode, elevated: false))
     }
 
     private var topBarModuleDock: some View {
@@ -334,6 +378,8 @@ public struct WorkspaceShellView: View {
         Button(action: action) {
             Text(title)
                 .font(CPHFont.mono(10.5, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 8)
                 .frame(height: 26)
                 .background(
@@ -498,7 +544,7 @@ public struct WorkspaceShellView: View {
 
             Rectangle().fill(sepColor).frame(width: 1, height: 15).padding(.horizontal, 4)
 
-            // Group 4: Insert Text Box
+            // Group 4: Insert Text Box + iPad Pencil-Only Input Toggle
             ProToolOrb(
                 icon: "textbox",
                 isSelected: false,
@@ -508,6 +554,25 @@ public struct WorkspaceShellView: View {
             ) {
                 insertTextBoxForActiveModule()
             }
+
+            #if os(iOS)
+            ProToolOrb(
+                icon: ink.pencilOnlyDraws ? "applepencil" : "hand.draw",
+                isSelected: ink.pencilOnlyDraws,
+                accentColor: palette.accent,
+                theme: workspace.themeMode,
+                help: ink.pencilOnlyDraws
+                    ? "Apple Pencil Only (Finger Pans) — Tap to Draw with Finger"
+                    : "Draw with Finger Enabled — Tap for Apple Pencil Only"
+            ) {
+                ink.pencilOnlyDraws.toggle()
+                workspace.showToast(
+                    ink.pencilOnlyDraws
+                        ? "Apple Pencil Only: finger scrolls & zooms"
+                        : "Finger Drawing Enabled (2 fingers scroll)"
+                )
+            }
+            #endif
         }
         .padding(.horizontal, 6)
         .frame(height: 34)
@@ -557,6 +622,7 @@ public struct WorkspaceShellView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(isThemeButtonHovered ? palette.textPrimary : palette.textPrimary.opacity(0.92))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .padding(.leading, 6)
@@ -616,7 +682,7 @@ public struct WorkspaceShellView: View {
         switch workspace.activeModule {
         case .notebooks:
             HStack(spacing: 0) {
-                if workspace.isSidebarVisible && !isCompactWidth {
+                if workspace.isSidebarVisible && !isDrawerLibraryWidth {
                     NotebookLibraryView(store: notebookStore, workspace: workspace, ink: ink)
                         .frame(width: isMediumWidth ? 236 : 272)
                     Divider().overlay(palette.border)
@@ -625,7 +691,7 @@ public struct WorkspaceShellView: View {
                     store: notebookStore,
                     ink: ink,
                     workspace: workspace,
-                    onOpenLibraryDrawer: isCompactWidth ? { isCompactLibrarySheetPresented = true } : nil
+                    onOpenLibraryDrawer: isDrawerLibraryWidth ? { isCompactLibrarySheetPresented = true } : nil
                 )
             }
         case .graph:
@@ -645,64 +711,79 @@ public struct WorkspaceShellView: View {
     }
 
     private var fullDisplayCornerHUD: some View {
-        VStack {
-            HStack {
-                Spacer()
-                HStack(spacing: 6) {
-                    Menu {
-                        ForEach(CPHModule.allCases) { mod in
-                            Button {
-                                workspace.activeModule = mod
-                            } label: {
-                                Label(mod.fullTitle, systemImage: mod.symbolName)
-                            }
-                        }
-                    } label: {
-                        Label(workspace.activeModule.title, systemImage: workspace.activeModule.symbolName)
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.borderless)
-
-                    Divider().frame(height: 14)
-
-                    quickDrawButton(.fountainPen, icon: "pencil.tip", help: "Fountain Pen")
-                    quickDrawButton(.pencil, icon: "pencil", help: "Pencil")
-                    quickDrawButton(.highlighter, icon: "highlighter", help: "Highlighter")
-                    quickDrawButton(.eraser, icon: "eraser", help: "Eraser")
-                    quickDrawButton(.lasso, icon: "lasso", help: "Ink Lasso")
-                    quickDrawButton(.tape, icon: "rectangle.dashed", help: "Tape (Reveal)")
-                    quickDrawButton(.laser, icon: "laser.burst", help: "Laser Pointer")
-
-                    #if os(macOS)
-                    Divider().frame(height: 14)
+        let hudRow = HStack(spacing: 6) {
+            Menu {
+                ForEach(CPHModule.allCases) { mod in
                     Button {
-                        workspace.toggleMacNativeFullScreen()
+                        workspace.activeModule = mod
                     } label: {
-                        Image(systemName: "macwindow.on.rectangle")
-                            .font(.caption.weight(.semibold))
+                        Label(mod.fullTitle, systemImage: mod.symbolName)
                     }
-                    .buttonStyle(.borderless)
-                    .help("Toggle Native Mac Full Screen")
-                    #endif
-
-                    Divider().frame(height: 14)
-
-                    Button {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            workspace.toggleFullDisplayMode()
-                        }
-                    } label: {
-                        Label("Exit", systemImage: "arrow.down.right.and.arrow.up.left")
-                            .font(.caption.weight(.bold))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
-                    .help("Exit Full Display Mode (Esc / ⌘⇧F)")
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+            } label: {
+                Label(workspace.activeModule.title, systemImage: workspace.activeModule.symbolName)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.borderless)
+
+            Divider().frame(height: 14)
+
+            quickDrawButton(.fountainPen, icon: "pencil.tip", help: "Fountain Pen")
+            quickDrawButton(.pencil, icon: "pencil", help: "Pencil")
+            quickDrawButton(.highlighter, icon: "highlighter", help: "Highlighter")
+            quickDrawButton(.eraser, icon: "eraser", help: "Eraser")
+            quickDrawButton(.lasso, icon: "lasso", help: "Ink Lasso")
+            quickDrawButton(.tape, icon: "rectangle.dashed", help: "Tape (Reveal)")
+            quickDrawButton(.laser, icon: "laser.burst", help: "Laser Pointer")
+
+            #if os(macOS)
+            Divider().frame(height: 14)
+            Button {
+                workspace.toggleMacNativeFullScreen()
+            } label: {
+                Image(systemName: "macwindow.on.rectangle")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
+            .help("Toggle Native Mac Full Screen")
+            #endif
+
+            Divider().frame(height: 14)
+
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    workspace.toggleFullDisplayMode()
+                }
+            } label: {
+                Label("Exit", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+            .help("Exit Full Display Mode (Esc / ⌘⇧F)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+
+        return VStack {
+            HStack {
+                Spacer(minLength: 8)
+                ViewThatFits(in: .horizontal) {
+                    hudRow
+                        .fixedSize(horizontal: true, vertical: false)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        hudRow
+                    }
+                    .frame(maxWidth: max(220, containerWidth - 28))
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                }
                 .padding(.top, 12)
                 .padding(.trailing, 14)
             }
@@ -778,6 +859,7 @@ private struct TopBarModuleTab: View {
                     Text(module.title)
                         .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .padding(.horizontal, compact && !isSelected ? 8 : 11)

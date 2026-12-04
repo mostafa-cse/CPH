@@ -1202,6 +1202,8 @@ public struct GraphEditorView: View {
             let isCompact = rootGeo.size.width < 760
             let leftWidth: CGFloat = rootGeo.size.width < 1100 ? 284 : 322
             let tracerSideWidth: CGFloat = rootGeo.size.width < 1100 ? 302 : 328
+            let dockTracerBottom = store.isInspectorOpen && (store.tracerPosition == .bottom || rootGeo.size.width < 1060)
+            let dockTracerRight = store.isInspectorOpen && store.tracerPosition == .right && rootGeo.size.width >= 1060
 
             VStack(spacing: 0) {
                 // Main 3-Column / Dockable Studio Area (No second topbar — all graph config & tools live cleanly in the Sidebar!)
@@ -1222,7 +1224,7 @@ public struct GraphEditorView: View {
                         graphCanvasStage
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        if !workspace.isFullDisplayMode && store.isInspectorOpen && store.tracerPosition == .bottom {
+                        if !workspace.isFullDisplayMode && dockTracerBottom {
                             Rectangle().fill(studio.border).frame(height: 1)
                             nodeTracerPanel(isBottom: true, maxBottomHeight: max(220, rootGeo.size.height * 0.68))
                                 .frame(height: min(store.tracerBottomHeight, max(220, rootGeo.size.height * 0.68)))
@@ -1232,7 +1234,7 @@ public struct GraphEditorView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     // Optional Right-Docked Node Tracer
-                    if !workspace.isFullDisplayMode && store.isInspectorOpen && store.tracerPosition == .right && !isCompact {
+                    if !workspace.isFullDisplayMode && dockTracerRight {
                         Rectangle().fill(studio.border).frame(width: 1)
                         nodeTracerPanel(isBottom: false, maxBottomHeight: 460)
                             .frame(width: tracerSideWidth)
@@ -1245,7 +1247,7 @@ public struct GraphEditorView: View {
             .foregroundStyle(studio.textPrimary)
             .sheet(isPresented: $isCompactSidebarSheet) {
                 officialLeftPanel(isDrawer: true)
-                    .frame(minWidth: 320, minHeight: 540)
+                    .frame(minWidth: 300, idealWidth: 420, minHeight: 460)
                     .background(studio.bgSurface)
             }
             .onChange(of: workspace.isSidebarVisible) { _, visible in
@@ -1959,6 +1961,8 @@ public struct GraphEditorView: View {
                                 .font(.system(size: 11, weight: .semibold))
                             Text(sec.rawValue)
                                 .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
@@ -2918,11 +2922,15 @@ public struct GraphEditorView: View {
                             Text("Connecting from Node \(srcLbl) — click target node")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(studio.textPrimary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                             Button("Cancel") {
                                 connectSourceNodeID = nil
                             }
                             .buttonStyle(.plain)
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(studio.bgElevated, in: Capsule())
@@ -2934,6 +2942,7 @@ public struct GraphEditorView: View {
                         .background(studio.bgSurface.opacity(0.96), in: Capsule())
                         .overlay(Capsule().stroke(studio.accent.opacity(0.65), lineWidth: 1.1))
                         .shadow(color: .black.opacity(studio.isLight ? 0.1 : 0.35), radius: 10, y: 4)
+                        .padding(.horizontal, 12)
                         .padding(.top, 10)
                         Spacer()
                     }
@@ -2946,6 +2955,35 @@ public struct GraphEditorView: View {
                         Spacer()
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                if !workspace.isFullDisplayMode && geo.size.width < 760 {
+                    VStack {
+                        HStack {
+                            Button {
+                                isCompactSidebarSheet = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "sidebar.left")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text("Editor")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(height: 28)
+                                .background(studio.bgSurface.opacity(0.94), in: Capsule())
+                                .overlay(Capsule().stroke(studio.border, lineWidth: 1))
+                                .foregroundStyle(studio.textPrimary)
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, isWhiteboardToolActive || connectSourceNodeID != nil || (!store.isInspectorOpen && (!store.selectedNodeIDs.isEmpty || !store.allSelectedEdgeIDs.isEmpty)) ? 54 : 12)
+                        Spacer()
+                    }
                 }
 
                 // Official Floating AlgorithmControls Card (Bottom-Center)
@@ -2986,7 +3024,7 @@ public struct GraphEditorView: View {
     private var officialWhiteboardToolbar: some View {
         let isLaser = ink.activeTool == .laser
         let strokeCount = ink.strokes(for: inkScope).count + ink.tapes(for: inkScope).count
-        return HStack(spacing: 6) {
+        let barRow = HStack(spacing: 6) {
             if isLaser {
                 HStack(spacing: 6) {
                     ForEach(LaserColorPreset.allCases) { lc in
@@ -3013,6 +3051,8 @@ public struct GraphEditorView: View {
                 Text("Draw like a pen · fades gradually on release")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(studio.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Button {
                     ink.activeTool = .none
@@ -3022,6 +3062,8 @@ public struct GraphEditorView: View {
                             .font(.system(size: 10, weight: .bold))
                         Text("Done")
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
@@ -3101,6 +3143,8 @@ public struct GraphEditorView: View {
                             .font(.system(size: 11))
                         Text("Clear Ink")
                             .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 5)
@@ -3118,6 +3162,8 @@ public struct GraphEditorView: View {
                             .font(.system(size: 10, weight: .bold))
                         Text("Done")
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
@@ -3129,9 +3175,22 @@ public struct GraphEditorView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(studio.bgSurface.opacity(0.96), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(studio.border, lineWidth: 1))
-        .shadow(color: .black.opacity(studio.isLight ? 0.12 : 0.45), radius: 14, y: 6)
+
+        return ViewThatFits(in: .horizontal) {
+            barRow
+                .fixedSize(horizontal: true, vertical: false)
+                .background(studio.bgSurface.opacity(0.96), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(studio.border, lineWidth: 1))
+                .shadow(color: .black.opacity(studio.isLight ? 0.12 : 0.45), radius: 14, y: 6)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                barRow
+            }
+            .frame(maxWidth: max(220, stageSize.width - 28))
+            .background(studio.bgSurface.opacity(0.96), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(studio.border, lineWidth: 1))
+            .shadow(color: .black.opacity(studio.isLight ? 0.12 : 0.45), radius: 14, y: 6)
+        }
     }
 
     private func wbToolChip(_ title: String, icon: String, tool: InkToolKind, activeBg: Color, activeFg: Color) -> some View {
@@ -3144,6 +3203,8 @@ public struct GraphEditorView: View {
                     .font(.system(size: 11, weight: .semibold))
                 Text(title)
                     .font(.system(size: 11, weight: active ? .semibold : .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -3159,16 +3220,20 @@ public struct GraphEditorView: View {
     private var selectionActionPill: some View {
         let edgeCount = store.allSelectedEdgeIDs.count
         let nodeCount = store.selectedNodeIDs.count
-        return HStack(spacing: 8) {
+        let pillRow = HStack(spacing: 8) {
             if nodeCount > 0 && edgeCount > 0 {
                 Text("\(nodeCount)N · \(edgeCount)E")
                     .font(CPHFont.mono(11, weight: .bold))
                     .foregroundStyle(studio.accentStrong)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             } else if nodeCount > 0 {
                 let singleLabel = store.currentTab.data.nodes.first(where: { $0.id == store.selectedNodeIDs.first })?.label ?? store.selectedNodeIDs.first ?? ""
                 Text(nodeCount == 1 ? "Node \(singleLabel)" : "\(nodeCount) nodes")
                     .font(CPHFont.mono(11, weight: .bold))
                     .foregroundStyle(studio.accentStrong)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 HStack(spacing: 4) {
                     ForEach(swatchColors.prefix(6), id: \.self) { hex in
@@ -3193,6 +3258,8 @@ public struct GraphEditorView: View {
                     } label: {
                         Label("Connect", systemImage: "arrow.up.right")
                             .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(studio.textPrimary)
@@ -3204,6 +3271,8 @@ public struct GraphEditorView: View {
                     } label: {
                         Label("Root", systemImage: "crown")
                             .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(studio.accentStrong)
@@ -3212,11 +3281,15 @@ public struct GraphEditorView: View {
                 Text("\(edgeCount) edges")
                     .font(CPHFont.mono(11, weight: .bold))
                     .foregroundStyle(studio.accentStrong)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             } else if let eid = store.selectedEdgeID ?? store.selectedEdgeIDs.first,
                       let edge = store.currentTab.data.edges.first(where: { $0.id == eid }) {
                 Text("Edge \(edge.source)\(edge.directed ? "→" : "—")\(edge.target)")
                     .font(CPHFont.mono(11, weight: .bold))
                     .foregroundStyle(studio.accentStrong)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
             Button {
@@ -3224,6 +3297,8 @@ public struct GraphEditorView: View {
             } label: {
                 Label("Tracer", systemImage: "slider.horizontal.3")
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(store.isInspectorOpen ? studio.accent : studio.textPrimary)
             }
             .buttonStyle(.plain)
@@ -3250,9 +3325,22 @@ public struct GraphEditorView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(studio.bgSurface.opacity(0.95), in: Capsule())
-        .overlay(Capsule().stroke(studio.border, lineWidth: 1))
-        .shadow(color: .black.opacity(studio.isLight ? 0.1 : 0.35), radius: 10, y: 4)
+
+        return ViewThatFits(in: .horizontal) {
+            pillRow
+                .fixedSize(horizontal: true, vertical: false)
+                .background(studio.bgSurface.opacity(0.95), in: Capsule())
+                .overlay(Capsule().stroke(studio.border, lineWidth: 1))
+                .shadow(color: .black.opacity(studio.isLight ? 0.1 : 0.35), radius: 10, y: 4)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                pillRow
+            }
+            .frame(maxWidth: max(220, stageSize.width - 28))
+            .background(studio.bgSurface.opacity(0.95), in: Capsule())
+            .overlay(Capsule().stroke(studio.border, lineWidth: 1))
+            .shadow(color: .black.opacity(studio.isLight ? 0.1 : 0.35), radius: 10, y: 4)
+        }
     }
 
     // MARK: - 5. Official AlgorithmControls Card (Matching AlgorithmControls.tsx)
@@ -3273,6 +3361,8 @@ public struct GraphEditorView: View {
 
                 Text("Step \(store.currentStepIndex + 1) / \(store.algorithmSteps.count)")
                     .font(CPHFont.mono(11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(studio.bgElevated, in: Capsule())
@@ -6079,7 +6169,7 @@ public struct GraphEditorView: View {
             .frame(minHeight: 280)
         }
         .padding(16)
-        .frame(minWidth: 480, minHeight: 370)
+        .frame(minWidth: 300, idealWidth: 520, minHeight: 360)
     }
 
     private func exportBlock(title: String, code: String) -> some View {
@@ -6129,7 +6219,7 @@ public struct GraphEditorView: View {
             .font(.callout)
         }
         .padding(18)
-        .frame(minWidth: 440)
+        .frame(minWidth: 300, idealWidth: 480)
     }
 
     private func shortcutRow(_ keys: String, _ desc: String) -> some View {

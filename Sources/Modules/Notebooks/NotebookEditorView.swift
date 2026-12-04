@@ -63,6 +63,7 @@ public struct NotebookEditorView: View {
 
     private var palette: CPHPalette { workspace.palette }
     private var isCompactStage: Bool { stageSize.width < 680 }
+    private var isNarrowTopBarStage: Bool { stageSize.width > 0 && stageSize.width < 760 }
     private var deskBackground: Color {
         palette.canvasBackground
     }
@@ -201,354 +202,422 @@ public struct NotebookEditorView: View {
     // MARK: - 1. Minimalist Official Noteful Top Header
 
     private var notefulTopBar: some View {
-        HStack(spacing: 10) {
-            if let onOpenLibraryDrawer {
-                Button {
-                    onOpenLibraryDrawer()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 28, height: 28)
-                        .background(palette.surfaceElevated, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Notebooks Library")
-            }
-
+        Group {
             if let nb = store.currentNotebook, let page = store.currentPage {
-                // Notebook Title Pill (tap to rename)
-                Button {
-                    renameNotebookDraft = nb.title
-                    isRenamingNotebook = true
-                } label: {
-                    HStack(spacing: 7) {
-                        Circle()
-                            .fill(Color(hex: nb.coverColorHex))
-                            .frame(width: 9, height: 9)
-                        Text(nb.title)
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(palette.textPrimary)
-                            .lineLimit(1)
+                if isNarrowTopBarStage {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 8) {
+                            libraryDrawerButtonIfNeeded
+                            notebookTitlePill(nb: nb)
+                            Spacer(minLength: 4)
+                            notefulPageActionsGroup(nb: nb, page: page)
+                        }
+
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                notefulPageZoomGroup(nb: nb, page: page)
+                                notefulPageMetaGroup(nb: nb, page: page)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    notefulPageZoomGroup(nb: nb, page: page)
+                                    notefulPageMetaGroup(nb: nb, page: page)
+                                }
+                            }
+                        }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.surfaceElevated.opacity(0.75), in: Capsule())
+                } else {
+                    HStack(spacing: 10) {
+                        libraryDrawerButtonIfNeeded
+                        notebookTitlePill(nb: nb)
+                        Spacer(minLength: 4)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                notefulPageZoomGroup(nb: nb, page: page)
+                                notefulPageMetaGroup(nb: nb, page: page)
+                                notefulPageActionsGroup(nb: nb, page: page)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    notefulPageZoomGroup(nb: nb, page: page)
+                                    notefulPageMetaGroup(nb: nb, page: page)
+                                    notefulPageActionsGroup(nb: nb, page: page)
+                                }
+                            }
+                        }
+                        .layoutPriority(1)
+                    }
                 }
-                .buttonStyle(.plain)
-                .help("Click to rename notebook")
-
-                Spacer(minLength: 4)
-
-                // Cohesive Studio Pill Groups in Sub-Header (uniform 28pt height, crisp hairlines)
-                HStack(spacing: 8) {
-                    // Group 1: Page Navigation + Zoom & Lock
-                    HStack(spacing: 0) {
-                        HStack(spacing: 4) {
-                            Button {
-                                if store.selectedPageIndex > 0 { store.selectedPageIndex -= 1 }
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .frame(width: 18, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(store.selectedPageIndex == 0)
-                            .foregroundStyle(store.selectedPageIndex == 0 ? palette.textMuted.opacity(0.35) : palette.textPrimary)
-
-                            Button {
-                                isPageOverviewPresented = true
-                            } label: {
-                                Text(verbatim: "\(store.selectedPageIndex + 1)/\(nb.pages.count)")
-                                    .font(CPHFont.mono(10.5, weight: .semibold))
-                                    .foregroundStyle(palette.textPrimary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Pages Overview — Reorder, Move or Delete Pages")
-
-                            Button {
-                                if store.selectedPageIndex + 1 < nb.pages.count {
-                                    store.selectedPageIndex += 1
-                                } else {
-                                    store.addPage()
-                                }
-                            } label: {
-                                Image(systemName: store.selectedPageIndex + 1 < nb.pages.count ? "chevron.right" : "plus")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .frame(width: 18, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(store.selectedPageIndex + 1 < nb.pages.count ? palette.textPrimary : palette.accent)
-                            .help(store.selectedPageIndex + 1 < nb.pages.count ? "Next Page" : "Add New Page")
-                        }
-                        .padding(.horizontal, 6)
-
-                        Rectangle()
-                            .fill(palette.border.opacity(0.8))
-                            .frame(width: 1, height: 14)
-
-                        HStack(spacing: 3) {
-                            Button {
-                                withAnimation(.snappy(duration: 0.16)) {
-                                    applyAnchoredZoom(delta: -0.18, anchor: CGPoint(x: stageSize.width * 0.5, y: stageSize.height * 0.5))
-                                }
-                            } label: {
-                                Image(systemName: "minus")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .frame(width: 18, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isZoomLocked)
-                            .foregroundStyle(isZoomLocked ? palette.textMuted.opacity(0.35) : palette.textSecondary)
-
-                            Menu {
-                                Button {
-                                    withAnimation(.snappy(duration: 0.18)) { isZoomLocked.toggle() }
-                                    let pct = Int((viewportTransform.zoom * 100).rounded())
-                                    workspace.showToast(isZoomLocked ? "Zoom locked at \(pct)%" : "Zoom unlocked")
-                                } label: {
-                                    Label(
-                                        isZoomLocked ? "Unlock Zoom" : "Lock Zoom at \(Int((viewportTransform.zoom * 100).rounded()))%",
-                                        systemImage: isZoomLocked ? "lock.open" : "lock.fill"
-                                    )
-                                }
-                                Divider()
-                                Section("Set & Lock Zoom") {
-                                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { level in
-                                        Button("\(Int(level * 100))% (Lock)") {
-                                            withAnimation(.snappy(duration: 0.2)) {
-                                                setExactZoom(CGFloat(level), lockAfter: true)
-                                            }
-                                        }
-                                    }
-                                }
-                                if !isZoomLocked, let p = store.currentPage {
-                                    Divider()
-                                    Button("Fit Full Page") {
-                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                            fitPageToView(size: stageSize, page: p)
-                                        }
-                                    }
-                                    Button("Fit Page Width") {
-                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                            fitPageToWidth(size: stageSize, page: p)
-                                        }
-                                    }
-                                }
-                            } label: {
-                                Text(verbatim: "\(Int((viewportTransform.zoom * 100).rounded()))%")
-                                    .font(CPHFont.mono(10.5, weight: .semibold))
-                                    .foregroundStyle(isZoomLocked ? palette.accent : palette.textPrimary)
-                                    .frame(minWidth: 34)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Zoom Presets & Lock")
-
-                            Button {
-                                withAnimation(.snappy(duration: 0.16)) {
-                                    applyAnchoredZoom(delta: 0.18, anchor: CGPoint(x: stageSize.width * 0.5, y: stageSize.height * 0.5))
-                                }
-                            } label: {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .frame(width: 18, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isZoomLocked)
-                            .foregroundStyle(isZoomLocked ? palette.textMuted.opacity(0.35) : palette.textSecondary)
-
-                            Button {
-                                withAnimation(.snappy(duration: 0.18)) { isZoomLocked.toggle() }
-                                let pct = Int((viewportTransform.zoom * 100).rounded())
-                                workspace.showToast(isZoomLocked ? "Zoom locked at \(pct)%" : "Zoom unlocked")
-                            } label: {
-                                Image(systemName: isZoomLocked ? "lock.fill" : "lock.open")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .frame(width: 20, height: 22)
-                                    .foregroundStyle(isZoomLocked ? palette.accent : palette.textSecondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help(isZoomLocked ? "Unlock Zoom" : "Lock Zoom")
-                        }
-                        .padding(.horizontal, 6)
-                    }
-                    .frame(height: 28)
-                    .background(Capsule().fill(isZoomLocked ? palette.accent.opacity(0.12) : palette.surfaceElevated))
-                    .overlay(Capsule().stroke(isZoomLocked ? palette.accent.opacity(0.55) : palette.border.opacity(0.85), lineWidth: 0.85))
-
-                    // Group 2: Page Size + Page Overview Grid + Layers
-                    HStack(spacing: 0) {
-                        Menu {
-                            let curSizeStr = "\(Int(page.width))×\(Int(page.height))"
-                            Section("Fixed Page Size (\(curSizeStr))") {
-                                Button {
-                                    store.toggleCurrentPageSizeLock()
-                                    let locked = store.currentPage?.isPageSizeLocked ?? false
-                                    workspace.showToast(locked ? "Page size locked (\(curSizeStr))" : "Page size unlocked")
-                                } label: {
-                                    Label(
-                                        page.isPageSizeLocked ? "Unlock Page Size" : "Lock Page Size",
-                                        systemImage: page.isPageSizeLocked ? "lock.open" : "lock.fill"
-                                    )
-                                }
-                                Divider()
-                                ForEach(PaperSizePreset.allCases) { preset in
-                                    let dims = preset.dimensions
-                                    let dimStr = "\(Int(dims.width))×\(Int(dims.height))"
-                                    let isCurrent = Int(page.width) == Int(dims.width) && Int(page.height) == Int(dims.height)
-                                    Button {
-                                        if store.setCurrentPageSize(preset), let p = store.currentPage {
-                                            withAnimation(.snappy(duration: 0.2)) {
-                                                if isZoomLocked {
-                                                    alignPageTopPreservingZoom(size: stageSize, page: p)
-                                                } else {
-                                                    fitPageToView(size: stageSize, page: p)
-                                                }
-                                            }
-                                        }
-                                    } label: {
-                                        Label(
-                                            "\(preset.displayName) (\(dimStr))",
-                                            systemImage: isCurrent ? "checkmark" : "rectangle"
-                                        )
-                                    }
-                                    .disabled(page.isPageSizeLocked)
-                                }
-                                Divider()
-                                Button {
-                                    customWidthInput = page.width
-                                    customHeightInput = page.height
-                                    customLockAfterApply = true
-                                    isCustomSizeSheetPresented = true
-                                } label: {
-                                    Label("Custom Fixed Size…", systemImage: "slider.horizontal.3")
-                                }
-                                .disabled(page.isPageSizeLocked)
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: page.isPageSizeLocked ? "lock.fill" : "aspectratio")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                if !isCompactStage {
-                                    Text(verbatim: "\(Int(page.width))×\(Int(page.height))")
-                                        .font(CPHFont.mono(10, weight: .semibold))
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(height: 28)
-                            .foregroundStyle(page.isPageSizeLocked ? palette.accent : palette.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help(page.isPageSizeLocked ? "Page size locked — click to unlock" : "Fixed Page Size & Lock")
-
-                        Rectangle()
-                            .fill(palette.border.opacity(0.8))
-                            .frame(width: 1, height: 14)
-
-                        Button {
-                            isPageOverviewPresented = true
-                        } label: {
-                            Image(systemName: "square.grid.2x2")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .frame(width: 28, height: 28)
-                                .foregroundStyle(isPageOverviewPresented ? palette.accent : palette.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Pages Overview — Reorder, Move or Delete Pages")
-
-                        Rectangle()
-                            .fill(palette.border.opacity(0.8))
-                            .frame(width: 1, height: 14)
-
-                        Button {
-                            isLayersPopoverPresented.toggle()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "square.3.layers.3d")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                if !isCompactStage {
-                                    Text(verbatim: "\(page.layers.count)")
-                                        .font(CPHFont.mono(10.5, weight: .bold))
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(height: 28)
-                            .foregroundStyle(isLayersPopoverPresented ? palette.accent : palette.textPrimary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Page Layers")
-                        .popover(isPresented: $isLayersPopoverPresented) {
-                            LayersInspectorPopover(store: store, ink: ink, theme: workspace.themeMode)
-                        }
-                    }
-                    .frame(height: 28)
-                    .background(Capsule().fill(palette.surfaceElevated))
-                    .overlay(Capsule().stroke(palette.border.opacity(0.85), lineWidth: 0.85))
-
-                    // Group 3: Bookmark + Math + Export + Page Options
-                    HStack(spacing: 1) {
-                        Button {
-                            withAnimation(.snappy(duration: 0.18)) {
-                                store.updateCurrentPage(immediateSave: true) { $0.isBookmarked.toggle() }
-                            }
-                        } label: {
-                            Image(systemName: page.isBookmarked ? "bookmark.fill" : "bookmark")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .frame(width: 28, height: 28)
-                                .foregroundStyle(page.isBookmarked ? palette.accent : palette.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Bookmark Page")
-
-                        if !isCompactStage {
-                            Button {
-                                isMathBarExpanded.toggle()
-                            } label: {
-                                Image(systemName: "sum")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .frame(width: 28, height: 28)
-                                    .foregroundStyle(isMathBarExpanded ? palette.accent : palette.textSecondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("CP Math & Complexity Symbols")
-                            .popover(isPresented: $isMathBarExpanded) {
-                                mathSymbolsPopover
-                            }
-                        }
-
-                        Menu {
-                            Button {
-                                exportCurrentPagePNG(page: page)
-                            } label: {
-                                Label("Save Page as PNG…", systemImage: "square.and.arrow.down")
-                            }
-                            Button {
-                                copyCurrentPagePNGToClipboard(page: page)
-                            } label: {
-                                Label("Copy Page Image", systemImage: "doc.on.doc")
-                            }
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .frame(width: 28, height: 28)
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help("Export or Copy Page Image")
-
-                        headerOptionsMenu(nb: nb, page: page)
-                    }
-                    .padding(.horizontal, 3)
-                    .frame(height: 28)
-                    .background(Capsule().fill(palette.surfaceElevated))
-                    .overlay(Capsule().stroke(palette.border.opacity(0.85), lineWidth: 0.85))
+            } else {
+                HStack(spacing: 10) {
+                    libraryDrawerButtonIfNeeded
+                    Spacer()
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isCompactStage ? 10 : 12)
         .padding(.vertical, 7)
         .background(palette.surface)
+    }
+
+    @ViewBuilder
+    private var libraryDrawerButtonIfNeeded: some View {
+        if let onOpenLibraryDrawer {
+            Button {
+                onOpenLibraryDrawer()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 28, height: 28)
+                    .background(palette.surfaceElevated, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Notebooks Library")
+        }
+    }
+
+    private func notebookTitlePill(nb: NotebookDocument) -> some View {
+        Button {
+            renameNotebookDraft = nb.title
+            isRenamingNotebook = true
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(Color(hex: nb.coverColorHex))
+                    .frame(width: 9, height: 9)
+                Text(nb.title)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(palette.surfaceElevated.opacity(0.75), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(minWidth: 90, maxWidth: isNarrowTopBarStage ? 280 : 240, alignment: .leading)
+        .help("Click to rename notebook")
+    }
+
+    private func notefulPageZoomGroup(nb: NotebookDocument, page: NotebookPage) -> some View {
+        // Group 1: Page Navigation + Zoom & Lock
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Button {
+                    if store.selectedPageIndex > 0 { store.selectedPageIndex -= 1 }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(store.selectedPageIndex == 0)
+                .foregroundStyle(store.selectedPageIndex == 0 ? palette.textMuted.opacity(0.35) : palette.textPrimary)
+
+                Button {
+                    isPageOverviewPresented = true
+                } label: {
+                    Text(verbatim: "\(store.selectedPageIndex + 1)/\(nb.pages.count)")
+                        .font(CPHFont.mono(10.5, weight: .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .buttonStyle(.plain)
+                .help("Pages Overview — Reorder, Move or Delete Pages")
+
+                Button {
+                    if store.selectedPageIndex + 1 < nb.pages.count {
+                        store.selectedPageIndex += 1
+                    } else {
+                        store.addPage()
+                    }
+                } label: {
+                    Image(systemName: store.selectedPageIndex + 1 < nb.pages.count ? "chevron.right" : "plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(store.selectedPageIndex + 1 < nb.pages.count ? palette.textPrimary : palette.accent)
+                .help(store.selectedPageIndex + 1 < nb.pages.count ? "Next Page" : "Add New Page")
+            }
+            .padding(.horizontal, 6)
+
+            Rectangle()
+                .fill(palette.border.opacity(0.8))
+                .frame(width: 1, height: 14)
+
+            HStack(spacing: 3) {
+                Button {
+                    withAnimation(.snappy(duration: 0.16)) {
+                        applyAnchoredZoom(delta: -0.18, anchor: CGPoint(x: stageSize.width * 0.5, y: stageSize.height * 0.5))
+                    }
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(isZoomLocked)
+                .foregroundStyle(isZoomLocked ? palette.textMuted.opacity(0.35) : palette.textSecondary)
+
+                Menu {
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) { isZoomLocked.toggle() }
+                        let pct = Int((viewportTransform.zoom * 100).rounded())
+                        workspace.showToast(isZoomLocked ? "Zoom locked at \(pct)%" : "Zoom unlocked")
+                    } label: {
+                        Label(
+                            isZoomLocked ? "Unlock Zoom" : "Lock Zoom at \(Int((viewportTransform.zoom * 100).rounded()))%",
+                            systemImage: isZoomLocked ? "lock.open" : "lock.fill"
+                        )
+                    }
+                    Divider()
+                    Section("Set & Lock Zoom") {
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { level in
+                            Button("\(Int(level * 100))% (Lock)") {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    setExactZoom(CGFloat(level), lockAfter: true)
+                                }
+                            }
+                        }
+                    }
+                    if !isZoomLocked, let p = store.currentPage {
+                        Divider()
+                        Button("Fit Full Page") {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                fitPageToView(size: stageSize, page: p)
+                            }
+                        }
+                        Button("Fit Page Width") {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                fitPageToWidth(size: stageSize, page: p)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(verbatim: "\(Int((viewportTransform.zoom * 100).rounded()))%")
+                        .font(CPHFont.mono(10.5, weight: .semibold))
+                        .foregroundStyle(isZoomLocked ? palette.accent : palette.textPrimary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 34)
+                }
+                .buttonStyle(.plain)
+                .help("Zoom Presets & Lock")
+
+                Button {
+                    withAnimation(.snappy(duration: 0.16)) {
+                        applyAnchoredZoom(delta: 0.18, anchor: CGPoint(x: stageSize.width * 0.5, y: stageSize.height * 0.5))
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(isZoomLocked)
+                .foregroundStyle(isZoomLocked ? palette.textMuted.opacity(0.35) : palette.textSecondary)
+
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) { isZoomLocked.toggle() }
+                    let pct = Int((viewportTransform.zoom * 100).rounded())
+                    workspace.showToast(isZoomLocked ? "Zoom locked at \(pct)%" : "Zoom unlocked")
+                } label: {
+                    Image(systemName: isZoomLocked ? "lock.fill" : "lock.open")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 20, height: 22)
+                        .foregroundStyle(isZoomLocked ? palette.accent : palette.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .help(isZoomLocked ? "Unlock Zoom" : "Lock Zoom")
+            }
+            .padding(.horizontal, 6)
+        }
+        .frame(height: 28)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(Capsule().fill(isZoomLocked ? palette.accent.opacity(0.12) : palette.surfaceElevated))
+        .overlay(Capsule().stroke(isZoomLocked ? palette.accent.opacity(0.55) : palette.border.opacity(0.85), lineWidth: 0.85))
+    }
+
+    private func notefulPageMetaGroup(nb: NotebookDocument, page: NotebookPage) -> some View {
+        // Group 2: Page Size + Page Overview Grid + Layers
+        HStack(spacing: 0) {
+            Menu {
+                let curSizeStr = "\(Int(page.width))×\(Int(page.height))"
+                Section("Fixed Page Size (\(curSizeStr))") {
+                    Button {
+                        store.toggleCurrentPageSizeLock()
+                        let locked = store.currentPage?.isPageSizeLocked ?? false
+                        workspace.showToast(locked ? "Page size locked (\(curSizeStr))" : "Page size unlocked")
+                    } label: {
+                        Label(
+                            page.isPageSizeLocked ? "Unlock Page Size" : "Lock Page Size",
+                            systemImage: page.isPageSizeLocked ? "lock.open" : "lock.fill"
+                        )
+                    }
+                    Divider()
+                    ForEach(PaperSizePreset.allCases) { preset in
+                        let dims = preset.dimensions
+                        let dimStr = "\(Int(dims.width))×\(Int(dims.height))"
+                        let isCurrent = Int(page.width) == Int(dims.width) && Int(page.height) == Int(dims.height)
+                        Button {
+                            if store.setCurrentPageSize(preset), let p = store.currentPage {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    if isZoomLocked {
+                                        alignPageTopPreservingZoom(size: stageSize, page: p)
+                                    } else {
+                                        fitPageToView(size: stageSize, page: p)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(
+                                "\(preset.displayName) (\(dimStr))",
+                                systemImage: isCurrent ? "checkmark" : "rectangle"
+                            )
+                        }
+                        .disabled(page.isPageSizeLocked)
+                    }
+                    Divider()
+                    Button {
+                        customWidthInput = page.width
+                        customHeightInput = page.height
+                        customLockAfterApply = true
+                        isCustomSizeSheetPresented = true
+                    } label: {
+                        Label("Custom Fixed Size…", systemImage: "slider.horizontal.3")
+                    }
+                    .disabled(page.isPageSizeLocked)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: page.isPageSizeLocked ? "lock.fill" : "aspectratio")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    if stageSize.width >= 430 {
+                        Text(verbatim: "\(Int(page.width))×\(Int(page.height))")
+                            .font(CPHFont.mono(10, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .foregroundStyle(page.isPageSizeLocked ? palette.accent : palette.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .help(page.isPageSizeLocked ? "Page size locked — click to unlock" : "Fixed Page Size & Lock")
+
+            Rectangle()
+                .fill(palette.border.opacity(0.8))
+                .frame(width: 1, height: 14)
+
+            Button {
+                isPageOverviewPresented = true
+            } label: {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(isPageOverviewPresented ? palette.accent : palette.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .help("Pages Overview — Reorder, Move or Delete Pages")
+
+            Rectangle()
+                .fill(palette.border.opacity(0.8))
+                .frame(width: 1, height: 14)
+
+            Button {
+                isLayersPopoverPresented.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "square.3.layers.3d")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(verbatim: "\(page.layers.count)")
+                        .font(CPHFont.mono(10.5, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .foregroundStyle(isLayersPopoverPresented ? palette.accent : palette.textPrimary)
+            }
+            .buttonStyle(.plain)
+            .help("Page Layers")
+            .popover(isPresented: $isLayersPopoverPresented) {
+                LayersInspectorPopover(store: store, ink: ink, theme: workspace.themeMode)
+            }
+        }
+        .frame(height: 28)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(Capsule().fill(palette.surfaceElevated))
+        .overlay(Capsule().stroke(palette.border.opacity(0.85), lineWidth: 0.85))
+    }
+
+    private func notefulPageActionsGroup(nb: NotebookDocument, page: NotebookPage) -> some View {
+        // Group 3: Bookmark + Math + Export + Page Options
+        HStack(spacing: 1) {
+            Button {
+                withAnimation(.snappy(duration: 0.18)) {
+                    store.updateCurrentPage(immediateSave: true) { $0.isBookmarked.toggle() }
+                }
+            } label: {
+                Image(systemName: page.isBookmarked ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(page.isBookmarked ? palette.accent : palette.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .help("Bookmark Page")
+
+            Button {
+                isMathBarExpanded.toggle()
+            } label: {
+                Image(systemName: "sum")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(isMathBarExpanded ? palette.accent : palette.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .help("CP Math & Complexity Symbols")
+            .popover(isPresented: $isMathBarExpanded) {
+                mathSymbolsPopover
+            }
+
+            Menu {
+                Button {
+                    exportCurrentPagePNG(page: page)
+                } label: {
+                    Label("Save Page as PNG…", systemImage: "square.and.arrow.down")
+                }
+                Button {
+                    copyCurrentPagePNGToClipboard(page: page)
+                } label: {
+                    Label("Copy Page Image", systemImage: "doc.on.doc")
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Export or Copy Page Image")
+
+            headerOptionsMenu(nb: nb, page: page)
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 28)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(Capsule().fill(palette.surfaceElevated))
+        .overlay(Capsule().stroke(palette.border.opacity(0.85), lineWidth: 0.85))
     }
 
     private func headerIconButton(
@@ -572,157 +641,167 @@ public struct NotebookEditorView: View {
     // MARK: - 2. Official Noteful Centered Floating Tool Pill
 
     private func notefulPrimaryToolPill(page: NotebookPage) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                // Undo / Redo on left edge of pill (Noteful layout)
-                Button { ink.undo(scope: page.scopeKey) } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .foregroundStyle(ink.canUndo(scope: page.scopeKey) ? palette.textPrimary : palette.textMuted.opacity(0.45))
-                }
-                .buttonStyle(.plain)
-                .disabled(!ink.canUndo(scope: page.scopeKey))
-                .help("Undo Ink (⌥⌘Z)")
-
-                Button { ink.redo(scope: page.scopeKey) } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .foregroundStyle(ink.canRedo(scope: page.scopeKey) ? palette.textPrimary : palette.textMuted.opacity(0.45))
-                }
-                .buttonStyle(.plain)
-                .disabled(!ink.canRedo(scope: page.scopeKey))
-                .help("Redo Ink (⇧⌥⌘Z)")
-
-                Divider().frame(height: 18).padding(.horizontal, 2)
-
-                // Pointer / Pan Hand Tool
-                notefulToolOrb(
-                    icon: "hand.point.up.left",
-                    isSelected: ink.activeTool == .none,
-                    accentColor: palette.accent,
-                    help: "Pan & Select (Esc)"
-                ) {
-                    ink.activeTool = .none
-                    ink.clearSelection()
-                }
-
-                // Core Drawing Instruments
-                notefulToolOrb(
-                    icon: "pencil.tip",
-                    isSelected: ink.activeTool == .fountainPen,
-                    accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                    help: "Fountain Pen (⌘⇧P)"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.fountainPen)
-                }
-
-                notefulToolOrb(
-                    icon: "pencil.line",
-                    isSelected: ink.activeTool == .ballpointPen,
-                    accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                    help: "Ballpoint Pen"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.ballpointPen)
-                }
-
-                notefulToolOrb(
-                    icon: "pencil",
-                    isSelected: ink.activeTool == .pencil,
-                    accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                    help: "Graphite Pencil"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.pencil)
-                }
-
-                notefulToolOrb(
-                    icon: "highlighter",
-                    isSelected: ink.activeTool == .highlighter,
-                    accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
-                    help: "Highlighter"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.highlighter)
-                }
-
-                notefulToolOrb(
-                    icon: "eraser",
-                    isSelected: ink.activeTool == .eraser,
-                    accentColor: Color(hex: "#F43F5E"),
-                    help: "Eraser (⌘⇧E)"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.eraser)
-                }
-
-                Divider().frame(height: 18).padding(.horizontal, 2)
-
-                notefulToolOrb(
-                    icon: "lasso",
-                    isSelected: ink.activeTool == .lasso,
-                    accentColor: Color(hex: "#38BDF8"),
-                    help: "Lasso Select"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.lasso)
-                }
-
-                notefulToolOrb(
-                    icon: "rectangle.dashed",
-                    isSelected: ink.activeTool == .tape,
-                    accentColor: Color(hex: ink.tapeColorHex),
-                    help: "Active-Recall Tape"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.tape)
-                }
-
-                notefulToolOrb(
-                    icon: "laser.burst",
-                    isSelected: ink.activeTool == .laser,
-                    accentColor: ink.laserColor.swatchColor,
-                    help: "Laser Pointer (⌘⇧L)"
-                ) {
-                    editingBoxID = nil
-                    ink.selectTool(.laser)
-                }
-
-                Divider().frame(height: 18).padding(.horizontal, 2)
-
-                // Add Text / Code Box directly from Noteful Pill
-                notefulToolOrb(
-                    icon: "textbox",
-                    isSelected: editingBoxID != nil,
-                    accentColor: palette.accent,
-                    help: "Insert Text / Code Box"
-                ) {
-                    ink.activeTool = .none
-                    var createdID: UUID?
-                    store.updateCurrentPage(immediateSave: true) { p in
-                        let newBox = NotebookTextBox(
-                            layerId: p.activeLayerID,
-                            x: min(p.width - 280, 96 + Double((p.textBoxes.count % 4) * 32)),
-                            y: min(p.height - 140, 110 + Double((p.textBoxes.count % 4) * 32)),
-                            text: "// Complexity: O(N log N)\n",
-                            colorHex: "#38BDF8"
-                        )
-                        createdID = newBox.id
-                        p.textBoxes.append(newBox)
-                    }
-                    editingBoxID = createdID
-                }
+        let primaryRow = HStack(spacing: 4) {
+            // Undo / Redo on left edge of pill (Noteful layout)
+            Button { ink.undo(scope: page.scopeKey) } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .foregroundStyle(ink.canUndo(scope: page.scopeKey) ? palette.textPrimary : palette.textMuted.opacity(0.45))
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .buttonStyle(.plain)
+            .disabled(!ink.canUndo(scope: page.scopeKey))
+            .help("Undo Ink (⌥⌘Z)")
+
+            Button { ink.redo(scope: page.scopeKey) } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .foregroundStyle(ink.canRedo(scope: page.scopeKey) ? palette.textPrimary : palette.textMuted.opacity(0.45))
+            }
+            .buttonStyle(.plain)
+            .disabled(!ink.canRedo(scope: page.scopeKey))
+            .help("Redo Ink (⇧⌥⌘Z)")
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            // Pointer / Pan Hand Tool
+            notefulToolOrb(
+                icon: "hand.point.up.left",
+                isSelected: ink.activeTool == .none,
+                accentColor: palette.accent,
+                help: "Pan & Select (Esc)"
+            ) {
+                ink.activeTool = .none
+                ink.clearSelection()
+            }
+
+            // Core Drawing Instruments
+            notefulToolOrb(
+                icon: "pencil.tip",
+                isSelected: ink.activeTool == .fountainPen,
+                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
+                help: "Fountain Pen (⌘⇧P)"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.fountainPen)
+            }
+
+            notefulToolOrb(
+                icon: "pencil.line",
+                isSelected: ink.activeTool == .ballpointPen,
+                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
+                help: "Ballpoint Pen"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.ballpointPen)
+            }
+
+            notefulToolOrb(
+                icon: "pencil",
+                isSelected: ink.activeTool == .pencil,
+                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
+                help: "Graphite Pencil"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.pencil)
+            }
+
+            notefulToolOrb(
+                icon: "highlighter",
+                isSelected: ink.activeTool == .highlighter,
+                accentColor: ink.inkColor.color(for: page.paperTone.isDark ? .obsidian : .paperLight),
+                help: "Highlighter"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.highlighter)
+            }
+
+            notefulToolOrb(
+                icon: "eraser",
+                isSelected: ink.activeTool == .eraser,
+                accentColor: Color(hex: "#F43F5E"),
+                help: "Eraser (⌘⇧E)"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.eraser)
+            }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            notefulToolOrb(
+                icon: "lasso",
+                isSelected: ink.activeTool == .lasso,
+                accentColor: Color(hex: "#38BDF8"),
+                help: "Lasso Select"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.lasso)
+            }
+
+            notefulToolOrb(
+                icon: "rectangle.dashed",
+                isSelected: ink.activeTool == .tape,
+                accentColor: Color(hex: ink.tapeColorHex),
+                help: "Active-Recall Tape"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.tape)
+            }
+
+            notefulToolOrb(
+                icon: "laser.burst",
+                isSelected: ink.activeTool == .laser,
+                accentColor: ink.laserColor.swatchColor,
+                help: "Laser Pointer (⌘⇧L)"
+            ) {
+                editingBoxID = nil
+                ink.selectTool(.laser)
+            }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            // Add Text / Code Box directly from Noteful Pill
+            notefulToolOrb(
+                icon: "textbox",
+                isSelected: editingBoxID != nil,
+                accentColor: palette.accent,
+                help: "Insert Text / Code Box"
+            ) {
+                ink.activeTool = .none
+                var createdID: UUID?
+                store.updateCurrentPage(immediateSave: true) { p in
+                    let newBox = NotebookTextBox(
+                        layerId: p.activeLayerID,
+                        x: min(p.width - 280, 96 + Double((p.textBoxes.count % 4) * 32)),
+                        y: min(p.height - 140, 110 + Double((p.textBoxes.count % 4) * 32)),
+                        text: "// Complexity: O(N log N)\n",
+                        colorHex: "#38BDF8"
+                    )
+                    createdID = newBox.id
+                    p.textBoxes.append(newBox)
+                }
+                editingBoxID = createdID
+            }
         }
-        .frame(maxWidth: min(560, max(280, stageSize.width - 24)))
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(palette.border.opacity(0.75), lineWidth: 1))
-        .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.14), radius: 14, y: 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+
+        return ViewThatFits(in: .horizontal) {
+            primaryRow
+                .fixedSize(horizontal: true, vertical: false)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(palette.border.opacity(0.75), lineWidth: 1))
+                .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.14), radius: 14, y: 6)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                primaryRow
+            }
+            .frame(maxWidth: max(220, stageSize.width - 24))
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(palette.border.opacity(0.75), lineWidth: 1))
+            .shadow(color: Color.black.opacity(workspace.themeMode.isDark ? 0.45 : 0.14), radius: 14, y: 6)
+        }
     }
 
     private func notefulToolOrb(
@@ -839,6 +918,8 @@ public struct NotebookEditorView: View {
             Text(verbatim: String(format: "%.1fpt", ink.inkSize.width(for: ink.activeTool)))
                 .font(CPHFont.mono(10, weight: .semibold))
                 .foregroundStyle(palette.textMuted)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.leading, 2)
         }
 
@@ -852,6 +933,8 @@ public struct NotebookEditorView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                 Text("Shape Snap")
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 9)
             .frame(height: 24)
@@ -896,6 +979,8 @@ public struct NotebookEditorView: View {
                 } label: {
                     Text(mode == .stroke ? "Whole Stroke" : "Partial")
                         .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
                         .background(Capsule().fill(active ? palette.accent : Color.clear))
@@ -920,6 +1005,8 @@ public struct NotebookEditorView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                 Text("Clear Page")
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 9)
             .frame(height: 24)
@@ -960,12 +1047,16 @@ public struct NotebookEditorView: View {
         Text("Drag to cover · Tap to reveal")
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(palette.textMuted)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
 
         if !ink.tapes(for: page.scopeKey).isEmpty {
             Rectangle().fill(sepColor).frame(width: 1, height: 14)
             Button("Reveal All") { ink.setAllTapesRevealed(true, scope: page.scopeKey) }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 8)
                 .frame(height: 24)
                 .background(Capsule().fill(palette.surface))
@@ -975,6 +1066,8 @@ public struct NotebookEditorView: View {
             Button("Hide All") { ink.setAllTapesRevealed(false, scope: page.scopeKey) }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 8)
                 .frame(height: 24)
                 .background(Capsule().fill(palette.surface))
@@ -989,6 +1082,8 @@ public struct NotebookEditorView: View {
         Text(verbatim: "\(ink.selectedStrokeIDs.count) selected")
             .font(CPHFont.mono(11, weight: .semibold))
             .foregroundStyle(palette.textPrimary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
 
         if !ink.selectedStrokeIDs.isEmpty {
             Rectangle().fill(sepColor).frame(width: 1, height: 14)
@@ -1030,11 +1125,15 @@ public struct NotebookEditorView: View {
             Button("Deselect") { ink.clearSelection() }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.textMuted)
         } else {
             Rectangle().fill(sepColor).frame(width: 1, height: 14)
             Text("Circle strokes to move, recolor or delete")
                 .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.textMuted)
         }
     }
@@ -1070,6 +1169,8 @@ public struct NotebookEditorView: View {
                 .foregroundStyle(ink.laserColor.swatchColor)
             Text("Laser · Auto-Fade")
                 .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.textSecondary)
         }
     }
@@ -1237,6 +1338,14 @@ public struct NotebookEditorView: View {
                     layerOpacities: Dictionary(uniqueKeysWithValues: page.layers.map { ($0.id, $0.opacity) }),
                     onScrollPan: { delta in
                         handlePanDelta(delta, page: page)
+                    },
+                    onScrollPanEnded: {
+                        if topPullAccumulator > 0 && topPullAccumulator < 90 {
+                            withAnimation(.snappy(duration: 0.2)) { topPullAccumulator = 0 }
+                        }
+                        if bottomPullAccumulator > 0 && bottomPullAccumulator < 90 {
+                            withAnimation(.snappy(duration: 0.2)) { bottomPullAccumulator = 0 }
+                        }
                     },
                     onScrollZoom: { delta, anchor in
                         applyAnchoredZoom(delta: delta, anchor: anchor)
@@ -2359,67 +2468,123 @@ public struct NotebookEditorView: View {
                     Text(verbatim: "\(notebook.pages.count) \(notebook.pages.count == 1 ? "page" : "pages")")
                         .font(CPHFont.mono(10.5, weight: .semibold))
                         .foregroundStyle(palette.textMuted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(palette.surfaceElevated))
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                Button {
-                    withAnimation(.snappy(duration: 0.16)) {
-                        showBookmarkedOnlyInOverview.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: showBookmarkedOnlyInOverview ? "bookmark.fill" : "bookmark")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Bookmarks")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(
-                        Capsule().fill(showBookmarkedOnlyInOverview ? palette.accent : palette.surfaceElevated)
-                    )
-                    .overlay(
-                        Capsule().stroke(showBookmarkedOnlyInOverview ? Color.clear : palette.border, lineWidth: 0.85)
-                    )
-                    .foregroundStyle(showBookmarkedOnlyInOverview ? palette.accentInk : palette.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Button {
+                            withAnimation(.snappy(duration: 0.16)) {
+                                showBookmarkedOnlyInOverview.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: showBookmarkedOnlyInOverview ? "bookmark.fill" : "bookmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("Bookmarks")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(
+                                Capsule().fill(showBookmarkedOnlyInOverview ? palette.accent : palette.surfaceElevated)
+                            )
+                            .overlay(
+                                Capsule().stroke(showBookmarkedOnlyInOverview ? Color.clear : palette.border, lineWidth: 0.85)
+                            )
+                            .foregroundStyle(showBookmarkedOnlyInOverview ? palette.accentInk : palette.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
 
-                Button {
-                    store.addPage()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("New Page")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(Capsule().fill(palette.surfaceElevated))
-                    .overlay(Capsule().stroke(palette.border, lineWidth: 0.85))
-                    .foregroundStyle(palette.textPrimary)
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
+                        Button {
+                            store.addPage()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("New Page")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(Capsule().fill(palette.surfaceElevated))
+                            .overlay(Capsule().stroke(palette.border, lineWidth: 0.85))
+                            .foregroundStyle(palette.textPrimary)
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
 
-                Button {
-                    isPageOverviewPresented = false
-                } label: {
-                    Text("Done")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .frame(height: 28)
-                        .background(Capsule().fill(palette.accent))
-                        .foregroundStyle(palette.accentInk)
+                        Button {
+                            isPageOverviewPresented = false
+                        } label: {
+                            Text("Done")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 14)
+                                .frame(height: 28)
+                                .background(Capsule().fill(palette.accent))
+                                .foregroundStyle(palette.accentInk)
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+
+                    HStack(spacing: 6) {
+                        Button {
+                            withAnimation(.snappy(duration: 0.16)) {
+                                showBookmarkedOnlyInOverview.toggle()
+                            }
+                        } label: {
+                            Image(systemName: showBookmarkedOnlyInOverview ? "bookmark.fill" : "bookmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    Circle().fill(showBookmarkedOnlyInOverview ? palette.accent : palette.surfaceElevated)
+                                )
+                                .foregroundStyle(showBookmarkedOnlyInOverview ? palette.accentInk : palette.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            store.addPage()
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                                .frame(width: 28, height: 28)
+                                .background(Circle().fill(palette.surfaceElevated))
+                                .foregroundStyle(palette.textPrimary)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            isPageOverviewPresented = false
+                        } label: {
+                            Text("Done")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 12)
+                                .frame(height: 28)
+                                .background(Capsule().fill(palette.accent))
+                                .foregroundStyle(palette.accentInk)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -2449,7 +2614,7 @@ public struct NotebookEditorView: View {
             }
             .background(palette.canvasBackground)
         }
-        .frame(minWidth: 500, idealWidth: 700, minHeight: 420, idealHeight: 540)
+        .frame(minWidth: 300, idealWidth: 700, minHeight: 380, idealHeight: 540)
     }
 
     private func pageOverviewCard(notebook: NotebookDocument, idx: Int, pg: NotebookPage) -> some View {
@@ -2638,7 +2803,7 @@ public struct NotebookEditorView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 320, idealWidth: 390, maxWidth: 440)
+        .frame(minWidth: 280, idealWidth: 390, maxWidth: 440)
     }
 
     // MARK: - Export Page PNG

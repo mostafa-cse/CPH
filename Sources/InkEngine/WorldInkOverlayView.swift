@@ -292,6 +292,7 @@ public struct WorldInkOverlayView: View {
     public var layerOrder: [UUID] = []
     public var layerOpacities: [UUID: Double] = [:]
     public var onScrollPan: ((CGSize) -> Void)? = nil
+    public var onScrollPanEnded: (() -> Void)? = nil
     public var onScrollZoom: ((CGFloat, CGPoint) -> Void)? = nil
     public var onLassoLoopCompleted: (([CGPoint]) -> Void)? = nil
 
@@ -314,6 +315,7 @@ public struct WorldInkOverlayView: View {
         layerOrder: [UUID] = [],
         layerOpacities: [UUID: Double] = [:],
         onScrollPan: ((CGSize) -> Void)? = nil,
+        onScrollPanEnded: (() -> Void)? = nil,
         onScrollZoom: ((CGFloat, CGPoint) -> Void)? = nil,
         onLassoLoopCompleted: (([CGPoint]) -> Void)? = nil
     ) {
@@ -327,6 +329,7 @@ public struct WorldInkOverlayView: View {
         self.layerOrder = layerOrder
         self.layerOpacities = layerOpacities
         self.onScrollPan = onScrollPan
+        self.onScrollPanEnded = onScrollPanEnded
         self.onScrollZoom = onScrollZoom
         self.onLassoLoopCompleted = onLassoLoopCompleted
     }
@@ -440,7 +443,10 @@ public struct WorldInkOverlayView: View {
             onPointerMoved: { pt, force in handlePointerMoved(screenPoint: pt, force: force) },
             onPointerEnded: { handlePointerEnded() },
             onDoubleTapPencil: { ink.togglePencilEraser() },
-            onPencilActivityChanged: { ink.isActivelyDrawingWithPencil = $0 }
+            onPencilActivityChanged: { ink.isActivelyDrawingWithPencil = $0 },
+            onScrollPan: onScrollPan,
+            onScrollPanEnded: onScrollPanEnded,
+            onScrollZoom: onScrollZoom
         )
         #elseif os(macOS)
         MacInkInputCaptureView(

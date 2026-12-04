@@ -459,7 +459,7 @@ public struct LiveInkBrushStyle: Equatable, Sendable {
 }
 
 public struct RawInkCaptureSample: Sendable {
-    public let screenPoint: CGPoint
+    public var screenPoint: CGPoint
     public let force: Double
     public let timestamp: TimeInterval
 

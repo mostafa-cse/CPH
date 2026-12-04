@@ -134,83 +134,91 @@ public struct WhiteboardToolbarView: View {
 
     public var body: some View {
         if ink.activeTool != .none {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    if ink.activeTool == .laser {
-                        laserControls
-                    } else if ink.activeTool == .eraser {
-                        eraserControls
-                    } else if ink.activeTool == .lasso {
-                        lassoControls
-                    } else if ink.activeTool == .tape {
-                        tapeControls
-                    } else {
-                        colorSwatches
-                        hairlineDivider
-                        sizeDots
-                        hairlineDivider
-                        shapeSnapButton
-                    }
-
-                    #if os(iOS)
+            let rowContent = HStack(spacing: 6) {
+                if ink.activeTool == .laser {
+                    laserControls
+                } else if ink.activeTool == .eraser {
+                    eraserControls
+                } else if ink.activeTool == .lasso {
+                    lassoControls
+                } else if ink.activeTool == .tape {
+                    tapeControls
+                } else {
+                    colorSwatches
                     hairlineDivider
-                    ProToolOrb(
-                        icon: "applepencil",
-                        isSelected: ink.pencilOnlyDraws,
-                        accentColor: palette.accent,
-                        size: 26,
-                        iconSize: 12,
-                        theme: theme,
-                        help: ink.pencilOnlyDraws ? "Apple Pencil Only (Finger Pans) — Tap to Draw with Finger" : "Draw with Finger Enabled — Tap for Apple Pencil Only"
-                    ) {
-                        ink.pencilOnlyDraws.toggle()
-                    }
-                    #endif
-
+                    sizeDots
                     hairlineDivider
-
-                    // Clear Ink
-                    let hasInk = !ink.strokes(for: scope).isEmpty || !ink.tapes(for: scope).isEmpty
-                    Button {
-                        ink.clearScope(scope)
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .medium))
-                            .frame(width: 26, height: 26)
-                            .foregroundStyle(hasInk ? Color(hex: "#F43F5E") : palette.textMuted.opacity(0.4))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!hasInk)
-                    .help("Clear Ink & Tape")
-
-                    // Done Pill
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            ink.activeTool = .none
-                            ink.clearSelection()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 10, weight: .bold))
-                            Text("Done")
-                                .font(.system(size: 11.5, weight: .semibold))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule().fill(theme.isDark ? Color(hex: "#F1F5F9") : palette.accent)
-                        )
-                        .foregroundStyle(theme.isDark ? Color(hex: "#0F172A") : Color.white)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Exit Drawing Mode (Esc)")
+                    shapeSnapButton
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+
+                #if os(iOS)
+                hairlineDivider
+                ProToolOrb(
+                    icon: "applepencil",
+                    isSelected: ink.pencilOnlyDraws,
+                    accentColor: palette.accent,
+                    size: 26,
+                    iconSize: 12,
+                    theme: theme,
+                    help: ink.pencilOnlyDraws ? "Apple Pencil Only (Finger Pans) — Tap to Draw with Finger" : "Draw with Finger Enabled — Tap for Apple Pencil Only"
+                ) {
+                    ink.pencilOnlyDraws.toggle()
+                }
+                #endif
+
+                hairlineDivider
+
+                // Clear Ink
+                let hasInk = !ink.strokes(for: scope).isEmpty || !ink.tapes(for: scope).isEmpty
+                Button {
+                    ink.clearScope(scope)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(width: 26, height: 26)
+                        .foregroundStyle(hasInk ? Color(hex: "#F43F5E") : palette.textMuted.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasInk)
+                .help("Clear Ink & Tape")
+
+                // Done Pill
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        ink.activeTool = .none
+                        ink.clearSelection()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Done")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule().fill(theme.isDark ? Color(hex: "#F1F5F9") : palette.accent)
+                    )
+                    .foregroundStyle(theme.isDark ? Color(hex: "#0F172A") : Color.white)
+                }
+                .buttonStyle(.plain)
+                .help("Exit Drawing Mode (Esc)")
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .modifier(ProStudioCapsuleModifier(theme: theme, elevated: true))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+
+            ViewThatFits(in: .horizontal) {
+                rowContent
+                    .fixedSize(horizontal: true, vertical: false)
+                    .modifier(ProStudioCapsuleModifier(theme: theme, elevated: true))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    rowContent
+                }
+                .modifier(ProStudioCapsuleModifier(theme: theme, elevated: true))
+            }
         }
     }
 
@@ -230,6 +238,8 @@ public struct WhiteboardToolbarView: View {
                     .font(.system(size: 11, weight: .semibold))
                 Text("Snap")
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -318,6 +328,8 @@ public struct WhiteboardToolbarView: View {
                 } label: {
                     Text(mode == .stroke ? "Whole Stroke" : "Precision")
                         .font(.system(size: 11, weight: active ? .semibold : .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(
@@ -338,6 +350,8 @@ public struct WhiteboardToolbarView: View {
             Text("\(ink.selectedStrokeIDs.count) selected")
                 .font(CPHFont.mono(11, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
             if !ink.selectedStrokeIDs.isEmpty {
                 ForEach(InkColorPreset.allCases) { preset in
@@ -381,10 +395,14 @@ public struct WhiteboardToolbarView: View {
                 Button("Clear") { ink.clearSelection() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(palette.textMuted)
             } else {
                 Text("Loop strokes to move, recolor or delete")
                     .font(.system(size: 11))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(palette.textMuted)
             }
         }
@@ -413,14 +431,20 @@ public struct WhiteboardToolbarView: View {
                 Button("Reveal All") { ink.setAllTapesRevealed(true, scope: scope) }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(palette.accent)
                 Button("Cover All") { ink.setAllTapesRevealed(false, scope: scope) }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(palette.textSecondary)
             } else {
                 Text("Drag to cover · Tap to reveal")
                     .font(.system(size: 11))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(palette.textMuted)
             }
         }
@@ -450,6 +474,8 @@ public struct WhiteboardToolbarView: View {
             }
             Text("Fades smoothly after release")
                 .font(.system(size: 11))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.textSecondary)
         }
     }

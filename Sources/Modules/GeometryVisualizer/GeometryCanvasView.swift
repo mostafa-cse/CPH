@@ -404,17 +404,25 @@ public struct GeometryCanvasView: View {
     }
 
     private var palette: CPHPalette { workspace.palette }
-    private var isCompactWidth: Bool { sizeClass == .compact }
+    @State private var containerWidth: CGFloat = 1000
+    private var isCompactWidth: Bool { sizeClass == .compact || containerWidth < 760 }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            if workspace.isSidebarVisible && !isCompactWidth {
-                sidebarContent
-                    .frame(width: 326)
-                Divider().overlay(palette.border)
-            }
+        GeometryReader { rootGeo in
+            let compact = sizeClass == .compact || rootGeo.size.width < 760
+            let sidebarW: CGFloat = rootGeo.size.width < 1050 ? 276 : 326
 
-            planeStage
+            HStack(spacing: 0) {
+                if workspace.isSidebarVisible && !compact {
+                    sidebarContent
+                        .frame(width: sidebarW)
+                    Divider().overlay(palette.border)
+                }
+
+                planeStage
+            }
+            .onAppear { containerWidth = rootGeo.size.width }
+            .onChange(of: rootGeo.size.width) { _, newW in containerWidth = newW }
         }
         .sheet(isPresented: $isInspectorSheetPresented) {
             NavigationStack {
@@ -426,6 +434,7 @@ public struct GeometryCanvasView: View {
                         }
                     }
             }
+            .frame(minWidth: 300, idealWidth: 420, minHeight: 460)
         }
     }
 
@@ -1078,56 +1087,69 @@ public struct GeometryCanvasView: View {
                     )
                 }
 
-                WorldInkOverlayView(ink: ink, scope: inkScope, theme: workspace.themeMode, transform: viewportTransform)
-                    .allowsHitTesting(ink.activeTool != .none)
+                WorldInkOverlayView(
+                    ink: ink,
+                    scope: inkScope,
+                    theme: workspace.themeMode,
+                    transform: viewportTransform,
+                    onScrollPan: { delta in
+                        viewportTransform.pan.width += delta.width
+                        viewportTransform.pan.height += delta.height
+                    },
+                    onScrollZoom: { delta, anchor in
+                        applyAnchoredZoom(delta: delta, anchor: anchor)
+                    }
+                )
+                .allowsHitTesting(ink.activeTool != .none)
 
                 // Top-Right View Control Cluster (+ | − | Fit | 0,0 | Esc) & Bottom-Left Status Pill
                 VStack {
-                    HStack {
-                        if isCompactWidth || !workspace.isSidebarVisible {
-                            Button {
-                                if isCompactWidth {
-                                    isInspectorSheetPresented = true
-                                } else {
-                                    withAnimation(.snappy(duration: 0.2)) { workspace.isSidebarVisible = true }
+                    let hasTopCenterOverlay = ink.activeTool != .none || (connectingPointID != nil && store.points.contains(where: { $0.id == connectingPointID }))
+                    let splitToolbar = canvasSize.width < 680 && hasTopCenterOverlay
+
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            if isCompactWidth || !workspace.isSidebarVisible {
+                                Button {
+                                    if isCompactWidth {
+                                        isInspectorSheetPresented = true
+                                    } else {
+                                        withAnimation(.snappy(duration: 0.2)) { workspace.isSidebarVisible = true }
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "sidebar.left")
+                                        if isCompactWidth {
+                                            Text("Points")
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                        }
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(palette.surface.opacity(0.94), in: Capsule())
+                                    .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+                                    .foregroundStyle(palette.textPrimary)
                                 }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "sidebar.left")
-                                    if isCompactWidth { Text("Points") }
-                                }
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(palette.surface.opacity(0.94), in: Capsule())
-                                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
-                                .foregroundStyle(palette.textPrimary)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+
+                            Spacer(minLength: 4)
+
+                            if !splitToolbar {
+                                pointsTopOverlayCenter
+                                if hasTopCenterOverlay {
+                                    Spacer(minLength: 4)
+                                }
+                            }
+
+                            floatingViewCluster
                         }
 
-                        Spacer()
-
-                        if ink.activeTool != .none {
-                            WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
-                            Spacer()
-                        } else if let cid = connectingPointID, let cPt = store.points.first(where: { $0.id == cid }) {
-                            HStack(spacing: 6) {
-                                Circle().fill(Color(hex: "#38BDF8")).frame(width: 7, height: 7)
-                                Text("Connecting from \(cPt.label) — click target point")
-                                    .font(CPHFont.mono(11, weight: .semibold))
-                                Button("Cancel") { connectingPointID = nil }
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(palette.accent)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(palette.surface.opacity(0.95), in: Capsule())
-                            .overlay(Capsule().stroke(palette.accent.opacity(0.6), lineWidth: 1))
-                            Spacer()
+                        if splitToolbar {
+                            pointsTopOverlayCenter
                         }
-
-                        floatingViewCluster
                     }
                     .padding(.top, workspace.isFullDisplayMode ? 50 : 12)
                     .padding(.horizontal, 12)
@@ -1191,6 +1213,30 @@ public struct GeometryCanvasView: View {
         }
     }
 
+    @ViewBuilder
+    private var pointsTopOverlayCenter: some View {
+        if ink.activeTool != .none {
+            WhiteboardToolbarView(ink: ink, scope: inkScope, theme: workspace.themeMode)
+        } else if let cid = connectingPointID, let cPt = store.points.first(where: { $0.id == cid }) {
+            HStack(spacing: 6) {
+                Circle().fill(Color(hex: "#38BDF8")).frame(width: 7, height: 7)
+                Text("Connecting from \(cPt.label) — click target point")
+                    .font(CPHFont.mono(11, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Button("Cancel") { connectingPointID = nil }
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(palette.accent)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(palette.surface.opacity(0.95), in: Capsule())
+            .overlay(Capsule().stroke(palette.accent.opacity(0.6), lineWidth: 1))
+        }
+    }
+
     private var floatingViewCluster: some View {
         HStack(spacing: 2) {
             clusterButton("+", help: "Zoom in (+)") { zoomAtCenter(factor: 1.25) }
@@ -1206,6 +1252,8 @@ public struct GeometryCanvasView: View {
             } label: {
                 Text("Esc")
                     .font(CPHFont.mono(10.5, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(Color(hex: "#FB7185"))
                     .padding(.horizontal, 8)
                     .frame(height: 26)
@@ -1215,6 +1263,7 @@ public struct GeometryCanvasView: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
+        .fixedSize(horizontal: true, vertical: false)
         .background(palette.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
     }
@@ -1223,6 +1272,8 @@ public struct GeometryCanvasView: View {
         Button(action: action) {
             Text(title)
                 .font(CPHFont.mono(11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.textSecondary)
                 .padding(.horizontal, 8)
                 .frame(height: 26)
@@ -1234,19 +1285,36 @@ public struct GeometryCanvasView: View {
     private var floatingStatusPill: some View {
         let refPt = store.selectedPoints.last
         let dist = hypot(Double(cursorWorld.x) - (refPt?.x ?? 0), Double(cursorWorld.y) - (refPt?.y ?? 0))
-        return HStack(spacing: 10) {
+        let row = HStack(spacing: 10) {
             Text(String(format: "X: %.2f, Y: %.2f", Double(cursorWorld.x), Double(cursorWorld.y)))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Divider().frame(height: 11)
             Text(String(format: "Dist: %.2f", dist))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Divider().frame(height: 11)
             Text(String(format: "%.1f×", viewportTransform.zoom))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .font(CPHFont.mono(11, weight: .medium))
         .foregroundStyle(palette.textSecondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(palette.surface.opacity(0.94), in: Capsule())
-        .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+
+        return ViewThatFits(in: .horizontal) {
+            row
+                .fixedSize(horizontal: true, vertical: false)
+                .background(palette.surface.opacity(0.94), in: Capsule())
+                .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+            ScrollView(.horizontal, showsIndicators: false) {
+                row
+            }
+            .frame(maxWidth: max(200, canvasSize.width - 24))
+            .background(palette.surface.opacity(0.94), in: Capsule())
+            .overlay(Capsule().stroke(palette.border, lineWidth: 1))
+        }
     }
 
     private func toggleDynamicCircleMode() {

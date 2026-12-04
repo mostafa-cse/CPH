@@ -277,7 +277,7 @@ public struct NotebookLibraryView: View {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(palette.textSecondary)
-                .frame(width: 24, height: 24)
+                .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -433,7 +433,7 @@ public struct NotebookLibraryView: View {
                 }
             }
             .padding(.horizontal, 6)
-            .frame(height: 26)
+            .frame(height: 30)
         }
         .padding(.horizontal, 4)
         .background(
@@ -515,7 +515,7 @@ public struct NotebookLibraryView: View {
                     .foregroundStyle(palette.textMuted)
             }
             .padding(.horizontal, 6)
-            .frame(height: 26)
+            .frame(height: 30)
         }
         .padding(.horizontal, 4)
         .background(

@@ -123,6 +123,9 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
     public var onPointerEnded: () -> Void
     public var onDoubleTapPencil: () -> Void
     public var onPencilActivityChanged: (Bool) -> Void
+    public var onScrollPan: ((CGSize) -> Void)?
+    public var onScrollPanEnded: (() -> Void)?
+    public var onScrollZoom: ((CGFloat, CGPoint) -> Void)?
 
     public init(
         isEnabled: Bool,
@@ -133,7 +136,10 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         onPointerMoved: @escaping (CGPoint, Double) -> Void,
         onPointerEnded: @escaping () -> Void,
         onDoubleTapPencil: @escaping () -> Void,
-        onPencilActivityChanged: @escaping (Bool) -> Void = { _ in }
+        onPencilActivityChanged: @escaping (Bool) -> Void = { _ in },
+        onScrollPan: ((CGSize) -> Void)? = nil,
+        onScrollPanEnded: (() -> Void)? = nil,
+        onScrollZoom: ((CGFloat, CGPoint) -> Void)? = nil
     ) {
         self.isEnabled = isEnabled
         self.pencilOnlyDraws = pencilOnlyDraws
@@ -144,6 +150,9 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         self.onPointerEnded = onPointerEnded
         self.onDoubleTapPencil = onDoubleTapPencil
         self.onPencilActivityChanged = onPencilActivityChanged
+        self.onScrollPan = onScrollPan
+        self.onScrollPanEnded = onScrollPanEnded
+        self.onScrollZoom = onScrollZoom
     }
 
     public func makeUIView(context: Context) -> CaptureUIView {
@@ -154,7 +163,30 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
 
         let inkRecognizer = ImmediateInkGestureRecognizer(ownerView: view)
         inkRecognizer.delegate = view
+        view.inkRecognizer = inkRecognizer
         view.addGestureRecognizer(inkRecognizer)
+
+        let directType = NSNumber(value: UITouch.TouchType.direct.rawValue)
+
+        let pan = UIPanGestureRecognizer(target: view, action: #selector(CaptureUIView.handlePan(_:)))
+        pan.allowedTouchTypes = [directType]
+        pan.minimumNumberOfTouches = pencilOnlyDraws ? 1 : 2
+        pan.maximumNumberOfTouches = 2
+        pan.delaysTouchesBegan = false
+        pan.delaysTouchesEnded = false
+        pan.cancelsTouchesInView = false
+        pan.delegate = view
+        view.panRecognizer = pan
+        view.addGestureRecognizer(pan)
+
+        let pinch = UIPinchGestureRecognizer(target: view, action: #selector(CaptureUIView.handlePinch(_:)))
+        pinch.allowedTouchTypes = [directType]
+        pinch.delaysTouchesBegan = false
+        pinch.delaysTouchesEnded = false
+        pinch.cancelsTouchesInView = false
+        pinch.delegate = view
+        view.pinchRecognizer = pinch
+        view.addGestureRecognizer(pinch)
 
         let hover = UIHoverGestureRecognizer(target: view, action: #selector(CaptureUIView.handleHover(_:)))
         hover.delegate = view
@@ -171,6 +203,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         uiView.isEnabled = isEnabled
         uiView.isUserInteractionEnabled = isEnabled
         uiView.pencilOnlyDraws = pencilOnlyDraws
+        uiView.panRecognizer?.minimumNumberOfTouches = pencilOnlyDraws ? 1 : 2
         uiView.applyBrushStyle(brushStyle)
         if !isEnabled {
             uiView.hideHoverAndClearLiveStroke()
@@ -180,6 +213,9 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         uiView.onPointerMoved = onPointerMoved
         uiView.onPointerEnded = onPointerEnded
         uiView.onPencilActivityChanged = onPencilActivityChanged
+        uiView.onScrollPan = onScrollPan
+        uiView.onScrollPanEnded = onScrollPanEnded
+        uiView.onScrollZoom = onScrollZoom
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -220,7 +256,15 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         }
 
         override public func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
-            !(preventedGestureRecognizer is UIHoverGestureRecognizer)
+            if preventedGestureRecognizer is UIHoverGestureRecognizer {
+                return false
+            }
+            if let owner = ownerView,
+               (preventedGestureRecognizer === owner.panRecognizer || preventedGestureRecognizer === owner.pinchRecognizer),
+               activeTouch?.type == .pencil {
+                return false
+            }
+            return true
         }
 
         override public func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -282,6 +326,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
                 activeStartPoint = pencilTouch.preciseLocation(in: owner)
                 activeMaxTravel = 0
                 owner.lastPencilTouchTime = now
+                owner.lastPencilLocation = activeStartPoint
                 owner.notifyPencilActivity(true)
                 state = .began
                 owner.handleStrokeBegan(touch: pencilTouch)
@@ -333,6 +378,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
 
             if active.type == .pencil {
                 owner.lastPencilTouchTime = Date().timeIntervalSinceReferenceDate
+                owner.lastPencilLocation = pt
                 state = .changed
                 owner.handleStrokeMoved(touch: active, event: event)
                 return
@@ -441,7 +487,16 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         var onPointerMoved: ((CGPoint, Double) -> Void)?
         var onPointerEnded: (() -> Void)?
         var onPencilActivityChanged: ((Bool) -> Void)?
+        var onScrollPan: ((CGSize) -> Void)?
+        var onScrollPanEnded: (() -> Void)?
+        var onScrollZoom: ((CGFloat, CGPoint) -> Void)?
         var lastPencilTouchTime: TimeInterval = 0
+        var lastPencilLocation: CGPoint = .zero
+        var isPencilTouching: Bool = false
+
+        weak var inkRecognizer: ImmediateInkGestureRecognizer?
+        weak var panRecognizer: UIPanGestureRecognizer?
+        weak var pinchRecognizer: UIPinchGestureRecognizer?
 
         private let liveStrokeLayer = CAShapeLayer()
         private let hoverRingLayer = CAShapeLayer()
@@ -450,6 +505,7 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         private var smoothPath = CGMutablePath()
 
         func notifyPencilActivity(_ active: Bool) {
+            isPencilTouching = active
             onPencilActivityChanged?(active)
         }
 
@@ -522,22 +578,106 @@ public struct IPadInkInputCaptureView: UIViewRepresentable {
         }
 
         override public func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            guard isEnabled, bounds.contains(point) else { return false }
-            if pencilOnlyDraws, let touches = event?.allTouches, !touches.isEmpty {
-                return touches.contains(where: { $0.type == .pencil })
+            isEnabled && bounds.contains(point)
+        }
+
+        public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard isEnabled else { return false }
+            if gestureRecognizer === panRecognizer || gestureRecognizer === pinchRecognizer {
+                guard touch.type == .direct, touch.majorRadius <= 16.0 else { return false }
+                let pt = touch.location(in: self)
+                let recentPencil = isPencilTouching || (Date().timeIntervalSinceReferenceDate - lastPencilTouchTime) < 0.25
+                if recentPencil {
+                    let dx = pt.x - lastPencilLocation.x
+                    let dy = pt.y - lastPencilLocation.y
+                    if dx * dx + dy * dy < 140.0 * 140.0 {
+                        return false
+                    }
+                }
+                return true
+            }
+            if gestureRecognizer === inkRecognizer {
+                if touch.type == .pencil { return true }
+                if pencilOnlyDraws { return false }
+                return touch.majorRadius <= 16.0
             }
             return true
         }
 
         override public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            isEnabled
+            guard isEnabled else { return false }
+            if gestureRecognizer === panRecognizer {
+                return onScrollPan != nil
+            }
+            if gestureRecognizer === pinchRecognizer {
+                return onScrollZoom != nil
+            }
+            return true
         }
 
         public func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            gestureRecognizer is UIHoverGestureRecognizer || otherGestureRecognizer is UIHoverGestureRecognizer
+            if gestureRecognizer is UIHoverGestureRecognizer || otherGestureRecognizer is UIHoverGestureRecognizer {
+                return true
+            }
+            let ownPanOrPinch = { (g: UIGestureRecognizer) in
+                g === self.panRecognizer || g === self.pinchRecognizer
+            }
+            if ownPanOrPinch(gestureRecognizer) && ownPanOrPinch(otherGestureRecognizer) {
+                return true
+            }
+            if (gestureRecognizer === inkRecognizer && ownPanOrPinch(otherGestureRecognizer))
+                || (otherGestureRecognizer === inkRecognizer && ownPanOrPinch(gestureRecognizer)) {
+                return pencilOnlyDraws || isPencilTouching
+            }
+            return false
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard isEnabled else { return }
+            switch recognizer.state {
+            case .began, .changed:
+                let t = recognizer.translation(in: self)
+                recognizer.setTranslation(.zero, in: self)
+                if t.x != 0 || t.y != 0 {
+                    if isDrawingDirect, !rawSamples.isEmpty {
+                        for i in rawSamples.indices {
+                            rawSamples[i].screenPoint.x += t.x
+                            rawSamples[i].screenPoint.y += t.y
+                        }
+                        var shift = CGAffineTransform(translationX: t.x, y: t.y)
+                        if let shifted = smoothPath.mutableCopy(using: &shift) {
+                            smoothPath = shifted
+                            CATransaction.begin()
+                            CATransaction.setDisableActions(true)
+                            liveStrokeLayer.path = smoothPath
+                            CATransaction.commit()
+                        }
+                    }
+                    onScrollPan?(CGSize(width: t.x, height: t.y))
+                }
+            case .ended, .cancelled:
+                onScrollPanEnded?()
+            default:
+                break
+            }
+        }
+
+        @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+            guard isEnabled else { return }
+            switch recognizer.state {
+            case .began, .changed:
+                let delta = recognizer.scale - 1.0
+                recognizer.scale = 1.0
+                if abs(delta) > 0.0005 {
+                    let anchor = recognizer.location(in: self)
+                    onScrollZoom?(delta, anchor)
+                }
+            default:
+                break
+            }
         }
 
         private func updateHoverRing(at pt: CGPoint?) {
