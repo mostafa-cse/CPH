@@ -26,35 +26,46 @@ jobs:
 
       - name: Run macOS Unit Tests
         run: |
-          xcodebuild test \
+          set -o pipefail
+          if ! xcodebuild test \
             -project CPH.xcodeproj \
             -scheme CPH \
             -destination 'platform=macOS' \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_ENTITLEMENTS="" 2>&1 | tee /tmp/macos_test.log; then
+            grep -E "error:|fatal error:|failed \(" /tmp/macos_test.log | head -n 15 | while IFS= read -r line; do echo "::error title=macOS Test Failure::$line"; done
+            tail -n 15 /tmp/macos_test.log | while IFS= read -r line; do echo "::error title=macOS Tail::$line"; done
+            exit 1
+          fi
 
       - name: Run iPadOS Simulator Unit Tests
         run: |
+          set -o pipefail
           IPAD_DEST=$(xcrun simctl list devices available | grep -E "iPad" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/' || true)
           if [ -n "$IPAD_DEST" ]; then
             echo "Testing on iPad Simulator ID: $IPAD_DEST"
-            xcodebuild test \
-              -project CPH.xcodeproj \
-              -scheme CPH \
-              -destination "platform=iOS Simulator,id=$IPAD_DEST"
+            CMD=(xcodebuild test -project CPH.xcodeproj -scheme CPH -destination "platform=iOS Simulator,id=$IPAD_DEST")
           else
             echo "No iPad simulator found; verifying generic iOS build instead."
-            xcodebuild build \
-              -project CPH.xcodeproj \
-              -scheme CPH \
-              -destination 'generic/platform=iOS Simulator'
+            CMD=(xcodebuild build -project CPH.xcodeproj -scheme CPH -destination 'generic/platform=iOS Simulator')
+          fi
+          if ! "${CMD[@]}" 2>&1 | tee /tmp/ipados_test.log; then
+            grep -E "error:|fatal error:|failed \(" /tmp/ipados_test.log | head -n 15 | while IFS= read -r line; do echo "::error title=iPadOS Test Failure::$line"; done
+            tail -n 15 /tmp/ipados_test.log | while IFS= read -r line; do echo "::error title=iPadOS Tail::$line"; done
+            exit 1
           fi
 
       - name: Build macOS & iPadOS Installers (DMG, PKG, IPA)
         run: |
+          set -o pipefail
           chmod +x scripts/build-macos-installer.sh scripts/build-ipados-installer.sh scripts/build-all-installers.sh
-          ./scripts/build-all-installers.sh
+          if ! ./scripts/build-all-installers.sh 2>&1 | tee /tmp/build_all.log; then
+            grep -E "error:|fatal error:|Error:" /tmp/build_all.log | head -n 15 | while IFS= read -r line; do echo "::error title=Installer Build Failure::$line"; done
+            tail -n 15 /tmp/build_all.log | while IFS= read -r line; do echo "::error title=Build Tail::$line"; done
+            exit 1
+          fi
 
       - name: Upload macOS & iPadOS Installer Artifacts
         uses: actions/upload-artifact@v4
